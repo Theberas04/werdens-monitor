@@ -686,6 +686,11 @@ const $ = (s, el = document) => el.querySelector(s);
 const beeld = $('#beeld');
 const nlGetal = (w) => Number.isFinite(Number(w)) ? String(Number(w)).replace('.', ',') : String(w ?? '');
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+// Geheimen (agent-token, GitHub-token) staan standaard afgekapt in beeld: een
+// schermafdruk of een screenshot in de documentatie mag nooit een werkend token
+// prijsgeven. 'Toon' haalt het hele token tevoorschijn, 'Kopiëren' kopieert
+// altijd de echte waarde.
+const afgekapt = (s) => { const t = String(s ?? ''); return t.length <= 12 ? '•'.repeat(t.length) : t.slice(0, 6) + '…' + t.slice(-4); };
 // "2.4.0" wordt "v2.4.0"; "commit abc123" blijft zoals het is.
 const versieLabel = (v) => { const t = String(v || '').trim(); if (!t) return ''; return /^\d/.test(t) ? 'v' + t : t; };
 
@@ -732,6 +737,89 @@ const ico = {
 };
 function leeg(tekst) { return '<p class="leeg" style="padding:18px">' + esc(tekst) + '</p>'; }
 function chip(tekst, kleur = '') { return '<span class="chip ' + kleur + '">' + esc(tekst) + '</span>'; }
+
+// ── Jarvis bellen (per doel) ──────────────────────────────────────────────────
+// De belregels komen in één keer binnen met /api/belregels. Op de pagina van een
+// host, site of apparaat tekenen we het blokje voor dát doel; in de instellingen
+// staat de standaard plus een lijst met alle eigen regels.
+let belInfo = null;
+
+async function laadBelInfo() {
+  try { belInfo = await api('/api/belregels'); } catch { /* dan tonen we geen belblok */ }
+  return belInfo;
+}
+
+function belKaart(doel, extra = '') {
+  if (!belInfo) return '';
+  const ruw = (belInfo.regels || []).find((r) => r.doel === doel) || { niveau: '', soorten: [] };
+  const std = (belInfo.labels || {})[belInfo.standaard] || belInfo.standaard || '';
+  const opties = [['', 'Volg de standaard — ' + std]]
+    .concat((belInfo.niveaus || []).map((n) => [n, (belInfo.labels || {})[n] || n]))
+    .map(([v, t]) => '<option value="' + esc(v) + '"' + (ruw.niveau === v ? ' selected' : '') + '>' + esc(t) + '</option>').join('');
+  const vinkjes = (belInfo.soorten || []).map((s) =>
+    '<label style="display:flex;gap:6px;align-items:center;font-size:12.5px;color:var(--muted)"><input type="checkbox" value="' + esc(s) + '" data-bel-soort' + ((ruw.soorten || []).includes(s) ? ' checked' : '') + ' style="width:auto;height:auto"> ' + esc(s) + '</label>').join('');
+  const status = belInfo.aan ? (belInfo.stil_nu ? chip('stilte-uren', 'amber') : chip('aan', 'groen')) : chip('uit');
+  return '<div class="kaart" style="margin-bottom:14px"><div class="kaart-kop"><h2>Jarvis bellen</h2>' + status + '</div>'
+    + '<div class="kaart-body" data-bel="' + esc(doel) + '">'
+    + '<p style="color:var(--muted);font-size:13.5px;margin:0 0 12px">Laat Jarvis je telefoon bellen als hier iets misgaat' + esc(extra)
+    + '. Kies het niveau en vink eventueel losse meldingssoorten aan die altijd mogen bellen.</p>'
+    + '<label class="veld"><span>Bellen bij</span><select data-bel-niveau>' + opties + '</select></label>'
+    + '<div style="display:flex;gap:14px;flex-wrap:wrap;margin:10px 0 14px">' + vinkjes + '</div>'
+    + '<div style="display:flex;gap:8px;flex-wrap:wrap"><button class="knop primair" data-bel-bewaar>Bewaren</button>'
+    + '<button class="knop stil" data-bel-wis>Standaard volgen</button></div>'
+    + '<p class="hint" data-bel-uitslag style="margin:10px 0 0"></p>'
+    + '</div></div>';
+}
+
+function koppelBel(ververs = null) {
+  beeld.querySelectorAll('[data-bel]').forEach((vak) => {
+    const doel = vak.dataset.bel;
+    const uitslag = vak.querySelector('[data-bel-uitslag]');
+    const bewaar = async (niveau, soorten) => {
+      try {
+        belInfo = await api('/api/belregels', { method: 'POST', lichaam: { doel, niveau, soorten } });
+        toast('Belregel bewaard');
+        if (ververs) ververs();
+        else if (uitslag) uitslag.textContent = niveau || soorten.length ? 'Bewaard.' : 'Volgt weer de standaard.';
+      } catch (e) { toast(e.message, true); }
+    };
+    const b = vak.querySelector('[data-bel-bewaar]');
+    if (b) b.addEventListener('click', () => bewaar(vak.querySelector('[data-bel-niveau]').value, [...vak.querySelectorAll('[data-bel-soort]')].filter((c) => c.checked).map((c) => c.value)));
+    const w = vak.querySelector('[data-bel-wis]');
+    if (w) w.addEventListener('click', () => bewaar('', []));
+  });
+}
+
+function belInstellingenKaart(d) {
+  const niveaus = (d.bel_niveaus || []).map((n) =>
+    '<option value="' + esc(n) + '"' + (d.jarvis_standaard === n ? ' selected' : '') + '>' + esc((d.bel_labels || {})[n] || n) + '</option>').join('');
+  const regels = (belInfo && belInfo.regels) || [];
+  const naamVan = (doel) => {
+    const rij = ((belInfo && belInfo.doelen) || []).find((x) => x.doel === doel);
+    return rij ? rij.naam : doel;
+  };
+  const rijen = regels.length
+    ? regels.map((r) => '<div style="display:flex;align-items:center;justify-content:space-between;gap:10px;padding:9px 0;border-bottom:1px solid var(--line)"><span style="font-size:13.5px"><b>' + esc(naamVan(r.doel)) + '</b>'
+      + '<div class="hint" style="margin:2px 0 0">' + esc(r.doel) + ' · ' + esc(r.niveau ? ((d.bel_labels || {})[r.niveau] || r.niveau) : 'standaard') + (r.soorten.length ? ' · altijd: ' + esc(r.soorten.join(', ')) : '') + '</div></span>'
+      + '<button class="knop gevaar" type="button" data-bel-weg="' + esc(r.doel) + '">Wissen</button></div>').join('')
+    : '<p class="hint" style="margin:0">Nog geen eigen regels: elk doel volgt de standaard hierboven.</p>';
+  return '<div class="kaart" style="margin-bottom:14px"><div class="kaart-kop"><h2>Jarvis bellen</h2><span class="chip ' + (d.jarvis_aan ? 'groen' : '') + '">' + (d.jarvis_aan ? 'aan' : 'uit') + '</span></div><div class="kaart-body">'
+    + '<p style="color:var(--muted);font-size:13.5px;margin:0 0 14px">Bij een grote storing belt Jarvis je telefoon en leest voor wat er aan de hand is. Hier stel je de standaard in; per host, site of apparaat verfijn je het op de eigen pagina.</p>'
+    + '<form id="jvform">'
+    + '<label class="veld"><span>Standaard voor alles</span><select name="jarvis_standaard">' + niveaus + '</select></label>'
+    + '<label class="veld"><span>Adres van Jarvis</span><input name="jarvis_url" value="' + esc(d.jarvis_url || '') + '" placeholder="' + esc(d.jarvis_url_standaard || '') + '" autocomplete="off" spellcheck="false"></label>'
+    + '<div style="display:flex;gap:12px;flex-wrap:wrap">'
+    + '<label class="veld" style="flex:1;min-width:120px"><span>Stil vanaf</span><input name="jarvis_stil_van" value="' + esc(d.jarvis_stil_van || '') + '" placeholder="23:30" autocomplete="off"></label>'
+    + '<label class="veld" style="flex:1;min-width:120px"><span>Stil tot</span><input name="jarvis_stil_tot" value="' + esc(d.jarvis_stil_tot || '') + '" placeholder="07:00" autocomplete="off"></label></div>'
+    + '<p class="hint" style="margin:-4px 0 12px">In de stilte-uren belt Jarvis alleen nog voor kritieke meldingen (iets dat echt neer is). Laat beide leeg om nooit stil te zijn.</p>'
+    + '<div style="display:flex;gap:16px;flex-wrap:wrap;margin:12px 0 14px"><label style="display:flex;gap:8px;align-items:center;font-size:13.5px"><input type="checkbox" name="jarvis_aan"' + (d.jarvis_aan ? ' checked' : '') + '> Jarvis mag bellen</label></div>'
+    + '<div style="display:flex;gap:8px;flex-wrap:wrap"><button class="knop primair" type="submit">Opslaan</button><button class="knop" type="button" id="jv-test">Testbelletje</button></div>'
+    + '</form>'
+    + '<div style="margin-top:16px"><h3 style="font-size:14px;margin:0 0 4px">Eigen regels per doel</h3>' + rijen + '</div>'
+    + (d.jarvis_laatst ? '<p class="hint">Laatst gebeld: ' + esc(geleden(d.jarvis_laatst)) + '</p>' : '')
+    + (d.jarvis_laatst_fout ? '<p class="hint" style="color:var(--red)">Laatste fout: ' + esc(d.jarvis_laatst_fout) + '</p>' : '')
+    + '</div></div>';
+}
 
 function spark(historie) {
   if (!historie || !historie.length) return '<div class="spark"><i class="leeg"></i></div>';
@@ -1153,6 +1241,7 @@ async function laadSiteDetail(id) {
   beeld.innerHTML = '<div class="kaart"><div class="kaart-body"><p class="leeg">Site laden…</p></div></div>';
   try {
     const d = await api('/api/sites/' + id);
+    await laadBelInfo();
     const site = d.site;
     const st = statusVan(site);
     const l = site.laatste || {};
@@ -1195,6 +1284,7 @@ async function laadSiteDetail(id) {
       + '<div class="kaart" style="margin-bottom:14px"><div class="kaart-kop"><h2>Metingen</h2></div><div class="kaart-body" style="overflow-x:auto">'
       + (controles ? '<table class="tabel"><thead><tr><th>Tijd</th><th>Status</th><th>Code</th><th>Reactie</th><th>Versie</th><th>Melding</th></tr></thead><tbody>' + controles + '</tbody></table>' : '<p class="leeg">Nog geen metingen.</p>')
       + '</div></div>'
+      + belKaart('site:' + id)
       + '<details class="uitklap"><summary>Site aanpassen<span class="plus">+</span></summary><div class="binnen">'
       + '<form id="wijzigform" class="form-rij">'
       + '<div class="form-rij twee"><label class="veld"><span>Naam</span><input name="naam" value="' + esc(site.naam) + '"></label>'
@@ -1207,6 +1297,7 @@ async function laadSiteDetail(id) {
       + '<label style="display:flex;align-items:center;gap:7px;font-size:13px;color:var(--muted)"><input type="checkbox" name="actief" ' + (site.actief ? 'checked' : '') + ' style="width:auto;height:auto"> meten</label></div>'
       + '</form></div></details>';
     $('#terug').addEventListener('click', () => { siteDetail = null; laadSites(); });
+    koppelBel(() => laadSiteDetail(id));
     $('#nu-control').addEventListener('click', async (e) => {
       e.target.classList.add('bezig');
       try { await api('/api/sites/' + id + '/controleer', { method: 'POST' }); toast('Meting uitgevoerd'); laadSiteDetail(id); }
@@ -1394,9 +1485,10 @@ function meldingRij(a) {
   const k = ERNST_KLEUR[a.ernst] || '';
   const ack = a.bevestigd ? '<span class="chip groen" title="' + esc(a.bevestigd_door || '') + '">bevestigd</span>' : '';
   const ond = a.in_onderhoud ? '<span class="chip">onderhoud</span>' : '';
+  const gebeld = a.bel_op ? '<span class="chip blauw" title="Jarvis heeft voor deze melding gebeld">gebeld</span>' : '';
   return '<div class="melding-rij" data-melding="' + a.id + '">'
     + '<div class="melding-kop"><span class="chip ' + k + '">' + esc(a.ernst || '') + '</span>'
-    + '<b>' + esc(a.naam || a.ip || '') + '</b>' + ack + ond
+    + '<b>' + esc(a.naam || a.ip || '') + '</b>' + ack + ond + gebeld
     + '<span class="tijd">' + geleden(a.op) + '</span></div>'
     + '<div class="melding-tekst">' + esc(a.bericht || '') + '</div>'
     + '<div class="melding-voet">'
@@ -2440,6 +2532,7 @@ async function laadHostDetail(ip) {
   catch (e) { beeld.innerHTML = '<div class="kaart"><div class="kaart-body"><p class="fout-tekst">' + esc(e.message) + '</p><button class="knop" data-terug>Terug</button></div></div>'; koppelTerug(); return; }
 
   const h = d.host;
+  await laadBelInfo();
   const st = hostStatus(h.status);
   const naam = h.naam || h.hostnaam || h.ip;
   const stats = [
@@ -2510,6 +2603,7 @@ async function laadHostDetail(ip) {
 
     + (alerts && h.alerts && h.alerts.length ? '<div class="kaart" style="margin-bottom:14px"><div class="kaart-kop"><h2>Storingen</h2></div><div class="kaart-body">' + alerts + '</div></div>' : '')
     + (onderhoud ? '<div class="kaart" style="margin-bottom:14px"><div class="kaart-kop"><h2>Onderhoud</h2></div><div class="kaart-body">' + onderhoud + '</div></div>' : '')
+    + belKaart(h.ip)
 
     + '<div class="raster twee" style="margin-bottom:14px">'
     + '<div class="kaart"><div class="kaart-kop"><h2>Poorten en diensten</h2></div><div class="kaart-body">' + diensten + '</div></div>'
@@ -2522,6 +2616,7 @@ async function laadHostDetail(ip) {
     + '</div>';
 
   koppelTerug();
+  koppelBel(() => laadHostDetail(ip));
   const scan = $('#hostscan');
   if (scan) scan.addEventListener('click', async () => {
     scan.classList.add('bezig');
@@ -3075,6 +3170,7 @@ function rechtenKaart(r) {
 async function laadApparaatDetail(id) {
   try {
     const d = await api('/api/apparaten/' + id);
+    await laadBelInfo();
     const a = d.apparaat;
     const st = apparaatStatus(a.status);
     const data = a.data || {};
@@ -3119,9 +3215,11 @@ async function laadApparaatDetail(id) {
         + '</div></div></div>' : '')
       + '<div class="kaart" style="margin-top:14px"><div class="kaart-kop"><h2>Laatste metingen</h2><span class="chip">' + metingen.length + '</span></div><div class="kaart-body">'
       + (metingen.length ? '<div class="alerts">' + metingen.slice(-12).reverse().map((m) => '<div class="alert ' + (m.status === 'ok' ? '' : 'rood') + '"><div class="tekst">' + esc(datum(m.op)) + ' — ' + esc(m.status) + '</div></div>').join('') + '</div>' : leeg('Nog geen metingen.'))
-      + '</div></div>';
+      + '</div></div>'
+      + belKaart('apparaat:' + a.naam);
 
     document.querySelector('[data-terug]').addEventListener('click', () => { apparaatDetail = null; laadHuidig(); });
+    koppelBel(() => laadApparaatDetail(id));
     $('#app-ververs').addEventListener('click', async () => {
       try { await api('/api/apparaten/' + id + '/verversen', { method: 'POST' }); toast('Apparaat bijgewerkt'); laadApparaatDetail(id); }
       catch (e) { toast(e.message, true); }
@@ -3254,14 +3352,16 @@ function toonTokenModal(server, token) {
 async function laadInstellingen() {
   try {
     const d = await api('/api/instellingen');
-    const curl = 'curl -H "Authorization: Bearer ' + d.agent_token + '" http://<dit-adres>/api/agent/tickets';
+    await laadBelInfo();
+    const curl = 'curl -H "Authorization: Bearer ' + afgekapt(d.agent_token) + '" http://<dit-adres>/api/agent/tickets';
     beeld.innerHTML =
       '<div class="kaart" style="margin-bottom:14px"><div class="kaart-kop"><h2>ICT-agent koppelen</h2></div><div class="kaart-body">'
       + '<p style="color:var(--muted);font-size:13.5px;margin:0 0 14px">De agent leest en schrijft alleen tickets, met dit token. Geef het aan je ICT-agent en laat hem de opdracht hieronder uitvoeren.</p>'
-      + '<label class="veld"><span>Agent-token</span><div style="display:flex;gap:8px"><input id="token" value="' + esc(d.agent_token) + '" readonly style="font-family:var(--mono);font-size:12.5px">'
-      + '<button class="knop" id="kopieer">Kopiëren</button><button class="knop gevaar" id="nieuw-token">Vernieuwen</button></div></label>'
+      + '<label class="veld"><span>Agent-token</span><div style="display:flex;gap:8px"><input id="token" value="' + esc(afgekapt(d.agent_token)) + '" readonly style="font-family:var(--mono);font-size:12.5px">'
+      + '<button class="knop" id="toon-token">Toon</button><button class="knop" id="kopieer">Kopiëren</button><button class="knop gevaar" id="nieuw-token">Vernieuwen</button></div></label>'
+      + '<p class="hint" style="margin-top:6px">Het token staat afgekapt in beeld, zodat een schermafdruk nooit een werkend token weggeeft. <b>Kopiëren</b> kopieert altijd het hele token.</p>'
       + '<div style="background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:12px;font-family:var(--mono);font-size:11.5px;color:var(--muted);white-space:pre-wrap;overflow-x:auto">'
-      + esc('GET  /api/agent/tickets                 open tickets\nGET  /api/agent/tickets/:id             ticket + context\nPOST /api/agent/tickets/:id/berichten     bevinding terug\nPATCH /api/agent/tickets/:id            status zetten\nGET  /api/agent/sites                   site-status\nPOST /api/agent/scan { "ip": "..." }    host aftasten') + '</div>'
+      + esc('GET  /api/agent/tickets                 open tickets\nGET  /api/agent/tickets/:id             ticket + context\nPOST /api/agent/tickets/:id/berichten     bevinding terug\nPATCH /api/agent/tickets/:id            status zetten\nGET  /api/agent/sites                   site-status\nGET  /api/agent/alerts                  open meldingen (+ of Jarvis belt)\nGET  /api/agent/belregels               ingestelde belregels\nPOST /api/agent/scan { "ip": "..." }    host aftasten') + '</div>'
       + '<p class="hint">Voorbeeld: <code>' + esc(curl) + '</code></p>'
       + '</div></div>'
       + '<div class="kaart" style="margin-bottom:14px"><div class="kaart-kop"><h2>Slack-meldingen</h2><span class="chip ' + (d.slack_aan && d.slack_webhook ? 'groen' : '') + '">' + (d.slack_aan && d.slack_webhook ? 'aan' : 'uit') + '</span></div><div class="kaart-body">'
@@ -3287,6 +3387,7 @@ async function laadInstellingen() {
       + (d.slack_laatst ? '<p class="hint">Laatst verzonden: ' + esc(geleden(d.slack_laatst)) + '</p>' : '')
       + (d.slack_laatst_fout ? '<p class="hint" style="color:var(--red)">Laatste fout: ' + esc(d.slack_laatst_fout) + '</p>' : '')
       + '</div></div>'
+      + belInstellingenKaart(d)
       + '<div class="kaart" style="margin-bottom:14px"><div class="kaart-kop"><h2>Behandelaars</h2><span class="chip">' + (d.behandelaars || []).length + '</span></div><div class="kaart-body">'
       + '<p style="color:var(--muted);font-size:13.5px;margin:0 0 14px">Aan wie je een ticket toewijst. Voeg hier iemand toe, dan staat hij meteen in de keuzelijst bij een ticket. Verwijderen kan altijd; bestaande tickets houden de naam als historie.</p>'
       + '<div id="bh-lijst">' + ((d.behandelaars || []).length
@@ -3350,6 +3451,12 @@ async function laadInstellingen() {
       + '<div>Projecten opgehaald <b style="color:var(--txt)">' + geleden(d.projecten_op) + '</b></div>'
       + (d.projecten_fout ? '<div style="color:var(--red)">' + esc(d.projecten_fout) + '</div>' : '')
       + '</div></div></div>';
+    $('#toon-token').addEventListener('click', () => {
+      const veld = $('#token');
+      const afgekaptNu = veld.value !== d.agent_token;
+      veld.value = afgekaptNu ? d.agent_token : afgekapt(d.agent_token);
+      $('#toon-token').textContent = afgekaptNu ? 'Verberg' : 'Toon';
+    });
     $('#kopieer').addEventListener('click', async () => {
       try { await navigator.clipboard.writeText(d.agent_token); toast('Token gekopieerd'); }
       catch { toast('Kopiëren lukte niet', true); }
@@ -3381,6 +3488,34 @@ async function laadInstellingen() {
       catch (err) { toast(err.message, true); }
       finally { knop.disabled = false; knop.textContent = 'Testbericht'; }
     });
+    $('#jvform').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const f = new FormData(e.target);
+      try {
+        await api('/api/instellingen', { method: 'PATCH', lichaam: {
+          jarvis_aan: !!f.get('jarvis_aan'),
+          jarvis_standaard: f.get('jarvis_standaard') || 'kritiek',
+          jarvis_url: f.get('jarvis_url') || '',
+          jarvis_stil_van: f.get('jarvis_stil_van') || '',
+          jarvis_stil_tot: f.get('jarvis_stil_tot') || '',
+        } });
+        toast('Bel-instellingen opgeslagen'); laadInstellingen();
+      } catch (err) { toast(err.message, true); }
+    });
+    const jvTest = $('#jv-test');
+    if (jvTest) jvTest.addEventListener('click', async () => {
+      jvTest.disabled = true; jvTest.textContent = 'Bellen…';
+      try { await api('/api/belregels/test', { method: 'POST' }); toast('Jarvis belt je nu met een testmelding'); }
+      catch (err) { toast(err.message, true); }
+      finally { jvTest.disabled = false; jvTest.textContent = 'Testbelletje'; }
+    });
+    beeld.querySelectorAll('[data-bel-weg]').forEach((k) => k.addEventListener('click', async () => {
+      if (!confirm('Eigen belregel voor ' + k.dataset.belWeg + ' wissen? Daarna volgt dit doel weer de standaard.')) return;
+      try {
+        belInfo = await api('/api/belregels/' + encodeURIComponent(k.dataset.belWeg), { method: 'DELETE' });
+        toast('Belregel gewist'); laadInstellingen();
+      } catch (err) { toast(err.message, true); }
+    }));
     $('#mailform').addEventListener('submit', async (e) => {
       e.preventDefault();
       const f = new FormData(e.target);

@@ -127,6 +127,18 @@ db.exec(`CREATE TABLE IF NOT EXISTS netapps(
   UNIQUE(host, poort));
 `);
 
+// ── Jarvis bellen: per doel instelbaar ───────────────────────────────────────
+// Tom bepaalt per host (IP), per site ('site:1'), per apparaat
+// ('apparaat:<naam>') of voor alles ('*') bij welke meldingen Jarvis hem mag
+// bellen. `niveau` is de drempel: '' = volg de standaard uit de instellingen,
+// 'nooit', 'kritiek' (alleen 'neer'-meldingen), 'waarschuwing' (ook
+// poort-meldingen) of 'alles' (ook herstelmeldingen). `soorten` zijn
+// meldingssoorten die altijd mogen bellen, wat het niveau ook zegt.
+db.exec(`CREATE TABLE IF NOT EXISTS belregels(
+  doel TEXT PRIMARY KEY, niveau TEXT NOT NULL DEFAULT '', soorten TEXT NOT NULL DEFAULT '',
+  bijgewerkt TEXT NOT NULL DEFAULT '');
+`);
+
 // Kolommen die later zijn bijgekomen, netjes toevoegen aan een bestaande database.
 function kolomErbij(tabel, kolom, definitie) {
   const kolommen = db.prepare(`PRAGMA table_info(${tabel})`).all().map((c) => c.name);
@@ -150,6 +162,8 @@ kolomErbij('alerts', 'notitie', "TEXT NOT NULL DEFAULT ''");
 kolomErbij('alerts', 'gemeld_op', "TEXT NOT NULL DEFAULT ''");
 kolomErbij('alerts', 'meldingen', 'INTEGER NOT NULL DEFAULT 0');
 kolomErbij('alerts', 'ticket_id', 'INTEGER NOT NULL DEFAULT 0');
+// Wanneer Jarvis voor deze melding heeft gebeld (leeg = niet gebeld).
+kolomErbij('alerts', 'bel_op', "TEXT NOT NULL DEFAULT ''");
 // Oude meldingen hebben nog geen ernst of meldmoment; vul die één keer in zodat
 // het problemenoverzicht en de escalatie meteen kloppen.
 for (const [soort, ernst] of Object.entries({
@@ -626,6 +640,191 @@ function meldTicketMail(ticket, wijziging, extra = {}) {
     .catch((e) => zetInstelling('mail_laatst_fout', nu() + ' — ' + e.message));
 }
 
+// ── Jarvis bellen ────────────────────────────────────────────────────────────
+// Tom wil bij grote dingen gebeld worden in plaats van het alleen in het
+// dashboard of in Slack te lezen. Welke meldingen dat zijn stelt hij per doel in
+// (Instellingen → Jarvis bellen, of op de pagina van een host, site of
+// apparaat). Bellen gaat via de Jarvis-app op het netwerk: die zet een
+// telefonische melding op en leest de tekst voor. Faalt nooit hard: een
+// onbereikbare Jarvis mag het melden van een storing niet tegenhouden.
+const JARVIS_STANDAARD_URL = 'http://192.168.1.213:8099';
+const BEL_NIVEAUS = ['nooit', 'kritiek', 'waarschuwing', 'alles'];
+const BEL_LABEL = {
+  nooit: 'Nooit bellen',
+  kritiek: 'Alleen als iets neer is (kritiek)',
+  waarschuwing: 'Kritiek en waarschuwingen',
+  alles: 'Alles, ook herstelmeldingen',
+};
+const BEL_SOORTEN = ['host neer', 'site neer', 'apparaat neer', 'poort open', 'poort dicht',
+  'certificaat', 'site traag', 'host online', 'site online', 'apparaat online'];
+const ERNST_RANG = ['kritiek', 'hoog', 'gemiddeld', 'waarschuwing', 'info'];
+
+function belAan() { return instelling('jarvis_aan') === '1'; }
+function belUrl() {
+  return (instelling('jarvis_url', JARVIS_STANDAARD_URL) || JARVIS_STANDAARD_URL).replace(/\/+$/, '');
+}
+
+function inStilleUren(nuTijd = new Date()) {
+  const van = instelling('jarvis_stil_van', '23:30');
+  const tot = instelling('jarvis_stil_tot', '07:00');
+  if (!van || !tot) return false;
+  const tijd = String(nuTijd.getHours()).padStart(2, '0') + ':' + String(nuTijd.getMinutes()).padStart(2, '0');
+  return van <= tot ? (tijd >= van && tijd < tot) : (tijd >= van || tijd < tot);
+}
+
+// De regel van één doel, inclusief wat er voor alles ('*') is ingesteld.
+function belRegelVoor(doel) {
+  const sleutel = String(doel || '');
+  const eigen = db.prepare('SELECT * FROM belregels WHERE doel=?').get(sleutel) || null;
+  const ster = sleutel === '*' ? null : db.prepare("SELECT * FROM belregels WHERE doel='*'").get() || null;
+  const soorten = new Set();
+  for (const rij of [ster, eigen]) {
+    if (!rij) continue;
+    for (const s of String(rij.soorten || '').split(',')) if (s.trim()) soorten.add(s.trim());
+  }
+  return {
+    doel: sleutel,
+    niveau: (eigen && eigen.niveau) || (ster && ster.niveau) || '',
+    soorten: [...soorten],
+    eigen: !!eigen,
+    erf: !eigen && !!ster,
+  };
+}
+
+// De ruwe rij van dit doel zelf (voor het instellingenscherm).
+function belRegelRuw(doel) {
+  const rij = db.prepare('SELECT * FROM belregels WHERE doel=?').get(String(doel || ''));
+  return {
+    doel: String(doel || ''),
+    niveau: rij ? String(rij.niveau || '') : '',
+    soorten: rij ? String(rij.soorten || '').split(',').map((s) => s.trim()).filter(Boolean) : [],
+    ingesteld: !!rij,
+    bijgewerkt: rij ? rij.bijgewerkt : '',
+  };
+}
+
+function belRegelsLijst() {
+  return db.prepare('SELECT * FROM belregels ORDER BY doel').all().map((r) => ({
+    doel: r.doel, niveau: r.niveau || '',
+    soorten: String(r.soorten || '').split(',').map((s) => s.trim()).filter(Boolean),
+    bijgewerkt: r.bijgewerkt || '',
+  }));
+}
+
+// Alles wat het dashboard over het bellen moet weten, in één antwoord.
+function belBeeld() {
+  return {
+    aan: belAan(),
+    url: belUrl(),
+    standaard: instelling('jarvis_standaard', 'kritiek'),
+    stil_van: instelling('jarvis_stil_van', '23:30'),
+    stil_tot: instelling('jarvis_stil_tot', '07:00'),
+    stil_nu: inStilleUren(),
+    niveaus: BEL_NIVEAUS,
+    labels: BEL_LABEL,
+    soorten: BEL_SOORTEN,
+    regels: belRegelsLijst(),
+    doelen: belDoelen(),
+    laatst: instelling('jarvis_laatst'),
+    laatst_fout: instelling('jarvis_laatst_fout'),
+    gebeld: db.prepare('SELECT COUNT(*) n FROM alerts WHERE bel_op != \'\'').get().n,
+    url_standaard: JARVIS_STANDAARD_URL,
+  };
+}
+
+// Alle doelen die je in het dashboard kunt instellen, met een leesbare naam.
+function belDoelen() {
+  const uit = [{ doel: '*', naam: 'Alles (standaard)', soort: 'alles' }];
+  for (const h of db.prepare('SELECT ip, naam, hostnaam FROM hosts ORDER BY ip').all()) {
+    uit.push({ doel: h.ip, naam: h.naam || h.hostnaam || h.ip, soort: 'host' });
+  }
+  for (const s of sites.lijst()) uit.push({ doel: 'site:' + s.id, naam: s.naam, soort: 'site' });
+  for (const a of apparaten.lijst()) uit.push({ doel: apparaten.sleutel(a), naam: a.naam, soort: 'apparaat' });
+  return uit;
+}
+
+function belDoelNaam(doel) {
+  const sleutel = String(doel || '');
+  if (sleutel.startsWith('site:')) {
+    const s = db.prepare('SELECT naam FROM sites WHERE id=?').get(Number(sleutel.slice(5)));
+    return (s && s.naam) || 'je website';
+  }
+  if (sleutel.startsWith('apparaat:')) return sleutel.slice(9) || 'je apparaat';
+  const h = db.prepare('SELECT naam, hostnaam FROM hosts WHERE ip=?').get(sleutel);
+  return (h && (h.naam || h.hostnaam)) || 'een host op je netwerk';
+}
+
+// Spreektekst: geen IP's, paden of Engels. 'Host is niet meer bereikbaar' wordt
+// 'Truenas is niet meer bereikbaar'.
+function belTekstVoor(alert) {
+  const naam = belDoelNaam(alert.ip);
+  let kern = String(alert.bericht || '').replace(/\s*\([^)]*\)/g, ' ').replace(/\s+/g, ' ').trim();
+  if (/^(host|site|apparaat|het apparaat)\b/i.test(kern)) {
+    kern = naam + kern.replace(/^(host|site|apparaat|het apparaat)/i, '');
+  } else if (!kern.toLowerCase().startsWith(naam.toLowerCase())) {
+    kern = naam + ': ' + kern;
+  }
+  if (kern.length > 220) kern = kern.slice(0, 217) + '…';
+  return 'Tom, met Jarvis. ' + kern;
+}
+
+// Mag Jarvis voor deze melding bellen? Geeft altijd een reden terug, zodat het
+// dashboard en de agent kunnen laten zien waarom wel of niet.
+function belNodig(alert) {
+  if (!alert) return { bellen: false, reden: 'geen melding' };
+  if (!belAan()) return { bellen: false, reden: 'Jarvis bellen staat uit' };
+  if (inOnderhoud(alert.ip)) return { bellen: false, reden: 'het doel staat in onderhoud' };
+  const regel = belRegelVoor(alert.ip);
+  const niveau = regel.niveau || instelling('jarvis_standaard', 'kritiek');
+  const ernst = String(alert.ernst || 'gemiddeld');
+  if (regel.soorten.includes(String(alert.soort))) {
+    return { bellen: true, reden: 'soort "' + alert.soort + '" staat bij dit doel als uitzondering' };
+  }
+  if (niveau === 'nooit') return { bellen: false, reden: 'dit doel staat op nooit bellen' };
+  const grens = niveau === 'kritiek' ? 0 : niveau === 'waarschuwing' ? 3 : ERNST_RANG.length - 1;
+  const rang = ERNST_RANG.indexOf(ernst);
+  if (rang < 0 || rang > grens) return { bellen: false, reden: 'ernst ' + ernst + ' valt buiten niveau "' + niveau + '"' };
+  if (inStilleUren() && ernst !== 'kritiek') {
+    return { bellen: false, reden: 'stilte-uren (' + instelling('jarvis_stil_van', '23:30') + '–' + instelling('jarvis_stil_tot', '07:00') + ')' };
+  }
+  return { bellen: true, reden: 'ernst ' + ernst + ' binnen niveau "' + niveau + '"' };
+}
+
+function stuurJarvis(tekst, reden) {
+  return fetch(belUrl() + '/api/melding', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ tekst, reden: reden || 'monitor' }),
+    signal: AbortSignal.timeout(45000),
+  }).then(async (antwoord) => {
+    const lijf = await antwoord.text();
+    let d = {};
+    try { d = JSON.parse(lijf); } catch { /* ruwe tekst */ }
+    if (!antwoord.ok || d.gelukt === false) throw new Error(d.fout || ('HTTP ' + antwoord.status));
+    return d;
+  });
+}
+
+function belBijMelding(alert) {
+  const besluit = belNodig(alert);
+  if (!besluit.bellen) return besluit;
+  const tekst = belTekstVoor(alert);
+  stuurJarvis(tekst, 'melding ' + alert.soort)
+    .then(() => {
+      zetInstelling('jarvis_laatst', nu());
+      zetInstelling('jarvis_laatst_fout', '');
+      db.prepare('UPDATE alerts SET bel_op=? WHERE id=?').run(nu(), alert.id);
+      db.prepare('INSERT INTO gebeurtenissen(op,soort,ip,tekst) VALUES(?,?,?,?)')
+        .run(nu(), 'jarvis', alert.ip, 'Jarvis gebeld: ' + tekst);
+    })
+    .catch((e) => {
+      zetInstelling('jarvis_laatst_fout', nu() + ' — ' + e.message);
+      db.prepare('INSERT INTO gebeurtenissen(op,soort,ip,tekst) VALUES(?,?,?,?)')
+        .run(nu(), 'jarvis', alert.ip, 'Jarvis bellen mislukte: ' + e.message);
+    });
+  return besluit;
+}
+
 function meld(ip, soort, bericht, ernst) {
   const bestaat = db.prepare("SELECT id FROM alerts WHERE ip=? AND soort=? AND bericht=? AND opgelost=''").get(ip, soort, bericht);
   if (bestaat) return;
@@ -636,6 +835,7 @@ function meld(ip, soort, bericht, ernst) {
   db.prepare('INSERT INTO gebeurtenissen(op,soort,ip,tekst) VALUES(?,?,?,?)').run(op, 'alert', ip, bericht);
   const rij = db.prepare('SELECT * FROM alerts WHERE id=?').get(r.lastInsertRowid);
   if (rij) stuurSlack(rij);
+  if (rij) belBijMelding(rij);
 }
 
 function losOp(ip, soort) {
@@ -1970,6 +2170,50 @@ async function verwerk(req, res) {
     else return fout(res, 404, 'Onbekende actie');
     return json(res, 200, { alert: db.prepare('SELECT * FROM alerts WHERE id=?').get(id) });
   }
+
+  // ── Jarvis bellen: regels per doel ──────────────────────────────────────────
+  if (pad === '/api/belregels' && methode === 'GET') {
+    return json(res, 200, belBeeld());
+  }
+  if (pad === '/api/belregels' && methode === 'POST') {
+    const body = await leesBody(req).catch(() => null);
+    if (!body) return fout(res, 400, 'Ongeldige JSON');
+    const doel = tekst(body.doel, 120).trim();
+    if (!doel) return fout(res, 400, 'Geen doel opgegeven');
+    const niveau = String(body.niveau || '').trim();
+    if (niveau && !BEL_NIVEAUS.includes(niveau)) return fout(res, 400, 'Onbekend niveau (kies nooit, kritiek, waarschuwing of alles)');
+    const soorten = (Array.isArray(body.soorten) ? body.soorten : [])
+      .map((s) => String(s || '').trim()).filter((s) => BEL_SOORTEN.includes(s));
+    if (!niveau && !soorten.length) {
+      db.prepare('DELETE FROM belregels WHERE doel=?').run(doel);
+      return json(res, 200, { ...belBeeld(), gewist: true });
+    }
+    db.prepare(`INSERT INTO belregels(doel,niveau,soorten,bijgewerkt) VALUES(?,?,?,?)
+      ON CONFLICT(doel) DO UPDATE SET niveau=excluded.niveau, soorten=excluded.soorten, bijgewerkt=excluded.bijgewerkt`)
+      .run(doel, niveau, soorten.join(','), nu());
+    db.prepare('INSERT INTO gebeurtenissen(op,soort,ip,tekst) VALUES(?,?,?,?)')
+      .run(nu(), 'belregel', doel, 'Belregel van ' + doel + ': ' + (niveau || 'standaard') + (soorten.length ? ' + ' + soorten.join(', ') : ''));
+    return json(res, 200, belBeeld());
+  }
+  if (delen[1] === 'belregels' && delen[2] && methode === 'DELETE') {
+    const doel = decodeURIComponent(delen[2]);
+    db.prepare('DELETE FROM belregels WHERE doel=?').run(doel);
+    return json(res, 200, belBeeld());
+  }
+  if (pad === '/api/belregels/test' && methode === 'POST') {
+    const body = await leesBody(req).catch(() => ({}));
+    const tekstTest = 'Tom, met Jarvis. Dit is een testmelding vanuit Werdens Monitor.';
+    if (body && body.droog) return json(res, 200, { ok: true, droog: true, tekst: tekstTest, url: belUrl() });
+    try {
+      await stuurJarvis(tekstTest, 'test');
+      zetInstelling('jarvis_laatst', nu());
+      zetInstelling('jarvis_laatst_fout', '');
+      return json(res, 200, { ok: true, tekst: tekstTest });
+    } catch (e) {
+      zetInstelling('jarvis_laatst_fout', nu() + ' — ' + e.message);
+      return fout(res, 502, 'Jarvis bellen mislukte: ' + e.message);
+    }
+  }
   // ── grafieken (Grafana-achtig: tijdreeksen + annotaties) ───────────────────
   if (pad === '/api/grafiek' && methode === 'GET') {
     const gevraagd = new URL(req.url, 'http://localhost').searchParams.get('bereik') || '24u';
@@ -2234,6 +2478,16 @@ async function verwerk(req, res) {
       laatste_adres: instelling('laatste_adres'),
       slack_laatst: instelling('slack_laatst'),
       slack_laatst_fout: instelling('slack_laatst_fout'),
+      jarvis_aan: belAan(),
+      jarvis_url: belUrl(),
+      jarvis_url_standaard: JARVIS_STANDAARD_URL,
+      jarvis_standaard: instelling('jarvis_standaard', 'kritiek'),
+      jarvis_stil_van: instelling('jarvis_stil_van', '23:30'),
+      jarvis_stil_tot: instelling('jarvis_stil_tot', '07:00'),
+      jarvis_laatst: instelling('jarvis_laatst'),
+      jarvis_laatst_fout: instelling('jarvis_laatst_fout'),
+      bel_niveaus: BEL_NIVEAUS,
+      bel_labels: BEL_LABEL,
       versie: require('./package.json').version,
     });
   }
@@ -2298,6 +2552,27 @@ async function verwerk(req, res) {
       zetInstelling('meld_url', invoer);
     }
     if (body.slack_aan !== undefined) zetInstelling('slack_aan', body.slack_aan ? '1' : '0');
+    if (body.jarvis_aan !== undefined) zetInstelling('jarvis_aan', body.jarvis_aan ? '1' : '0');
+    if (body.jarvis_standaard !== undefined) {
+      const niveau = String(body.jarvis_standaard || '').trim();
+      if (!BEL_NIVEAUS.includes(niveau)) return fout(res, 400, 'Onbekend niveau voor de standaard (kies nooit, kritiek, waarschuwing of alles)');
+      zetInstelling('jarvis_standaard', niveau);
+    }
+    if (body.jarvis_url !== undefined) {
+      const invoer = tekst(body.jarvis_url, 200).replace(/\/+$/, '');
+      if (invoer) {
+        let adres;
+        try { adres = new URL(invoer); } catch { return fout(res, 400, 'Geen geldig adres voor Jarvis (begin met http://)'); }
+        if (!/^https?:$/.test(adres.protocol)) return fout(res, 400, 'Het adres van Jarvis moet met http:// of https:// beginnen');
+      }
+      zetInstelling('jarvis_url', invoer || JARVIS_STANDAARD_URL);
+    }
+    for (const [veld, sleutel] of [['jarvis_stil_van', 'jarvis_stil_van'], ['jarvis_stil_tot', 'jarvis_stil_tot']]) {
+      if (body[veld] === undefined) continue;
+      const invoer = String(body[veld] || '').trim();
+      if (invoer && !/^([01]\d|2[0-3]):[0-5]\d$/.test(invoer)) return fout(res, 400, 'Stilte-uren moeten als uu:mm (bijvoorbeeld 23:30)');
+      zetInstelling(sleutel, invoer);
+    }
     if (body.slack_herstel !== undefined) zetInstelling('slack_herstel', body.slack_herstel ? '1' : '0');
     if (body.slack_tickets !== undefined) zetInstelling('slack_tickets', body.slack_tickets ? '1' : '0');
     if (body.slack_updates !== undefined) zetInstelling('slack_updates', body.slack_updates ? '1' : '0');
@@ -2622,7 +2897,20 @@ async function agentRoutes(req, res, delen, url) {
     return json(res, 200, { host: hosts.beeld(h, true), alerts: hosts.alerts(h.ip) });
   }
   if (delen[2] === 'alerts' && methode === 'GET') {
-    return json(res, 200, { alerts: hosts.openAlerts() });
+    const alerts = hosts.openAlerts().map((a) => {
+      const besluit = belNodig(a);
+      return { ...a, bellen: besluit.bellen, bel_reden: besluit.reden };
+    });
+    return json(res, 200, { alerts });
+  }
+  // De belregels, zodat de agent weet wanneer hij Tom zelf mag bellen.
+  if (delen[2] === 'belregels' && methode === 'GET') {
+    return json(res, 200, {
+      aan: belAan(), standaard: instelling('jarvis_standaard', 'kritiek'),
+      stil_van: instelling('jarvis_stil_van', '23:30'), stil_tot: instelling('jarvis_stil_tot', '07:00'),
+      stil_nu: inStilleUren(), niveaus: BEL_NIVEAUS, labels: BEL_LABEL, soorten: BEL_SOORTEN,
+      regels: belRegelsLijst(),
+    });
   }
   return fout(res, 404, 'Onbekende agent-route');
 }
@@ -2776,4 +3064,6 @@ if (require.main === module) {
   setInterval(() => db.prepare('DELETE FROM sessies WHERE verloopt < ?').run(nu()), 3600e3);
 }
 
-module.exports = { server, publiekServer, db, app: { overzicht, meetSite, siteBeeld, ticketVanBody, siteVanBody }, tickets, sites, projecten, sessies, meld, apparaten, wachtwoordAfpruk: wachtwoordAfdruk };
+module.exports = { server, publiekServer, db, app: { overzicht, meetSite, siteBeeld, ticketVanBody, siteVanBody }, tickets, sites, projecten, sessies, meld, apparaten, wachtwoordAfpruk: wachtwoordAfdruk,
+  // Voor de tests: de bel-logica los kunnen aanroepen zonder een telefoon.
+  bel: { nodig: belNodig, tekst: belTekstVoor, bijMelding: belBijMelding, beeld: belBeeld, regel: belRegelVoor } };

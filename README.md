@@ -120,6 +120,43 @@ prioriteit of behandelaar, een oplossing die wordt ingevuld, of een nieuw berich
 in het gesprek. Zo weet je vanaf je telefoon dat een ticket beweegt zonder het
 dashboard te openen.
 
+## Jarvis bellen
+
+Heb je Jarvis (de telefonische assistent) in je netwerk draaien, dan kan de
+monitor je laten bellen als er iets groots gebeurt. Zet in
+**Instellingen → Jarvis bellen** *Jarvis mag bellen* aan en kies de standaard:
+
+- **Nooit bellen** — alleen meldingen in het dashboard en in Slack.
+- **Alleen als iets neer is (kritiek)** — host, site of apparaat onbereikbaar.
+- **Kritiek en waarschuwingen** — ook poort open/dicht en certificaatmeldingen.
+- **Alles, ook herstelmeldingen** — ook als iets weer werkt.
+
+Per host, site of apparaat verfijn je dat op de eigen pagina onder *Jarvis
+bellen*: een eigen niveau, plus losse meldingssoorten die altijd mogen bellen
+(bijvoorbeeld alleen `poort open` voor één server terwijl de rest op nooit
+staat). Zonder eigen regel volgt een doel de standaard.
+
+Tussen de **stilte-uren** (standaard 23:30–07:00) belt Jarvis alleen nog voor
+kritieke meldingen: iets dat echt neer is. Laat beide tijden leeg om nooit stil
+te zijn. Een melding tijdens een onderhoudsvenster belt nooit, en een melding
+die al bevestigd is ook niet.
+
+De spreektekst houdt het kort en zonder techniek: "Tom, met Jarvis. Truenas is
+niet meer bereikbaar." Jarvis leest dat voor; met **1** op je toetsenbord krijg
+je daarna een gesprek. Met **Testbelletje** controleer je de koppeling meteen.
+
+- Het adres van Jarvis staat standaard op `http://192.168.1.213:8099`; pas het
+  aan als hij ergens anders draait.
+- Een onbereikbare Jarvis laat het melden nooit mislukken: de fout verschijnt
+  als rode regel in de instellingen en in de gebeurtenissen. In de meldingenlijst
+  zie je bij zo'n melding het chipje *gebeld*.
+- Escalaties (een kritieke melding die na een uur nog niet bevestigd is) bellen
+  niet opnieuw — dat zou elk uur de telefoon laten gaan. Alleen nieuwe meldingen
+  bellen.
+- De agent-koppeling kan de regels opvragen met `GET /api/agent/belregels` en
+  ziet bij `GET /api/agent/alerts` per melding of Jarvis zou bellen (en waarom
+  wel of niet).
+
 ## E-mailmeldingen aan de melder
 
 Staat er een e-mailadres op een ticket, dan krijgt de melder automatisch bericht
