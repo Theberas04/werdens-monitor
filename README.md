@@ -762,6 +762,10 @@ docs/                  schermafbeeldingen, hero en de demo-video
 
 Bekeken als inspiratie voor dit dashboard; er is geen code uit die projecten overgenomen.
 
+- [rcourtman/Pulse](https://github.com/rcourtman/Pulse) — realtime monitoring-dashboard voor Proxmox VE, PBS en Docker.
+- [henrygd/beszel](https://github.com/henrygd/beszel) — lichtgewicht servermonitoring met historie en meldingen.
+- [louislam/uptime-kuma](https://github.com/louislam/uptime-kuma) — zelf-gehoste uptime- en sitemonitoring.
+- [glanceapp/glance](https://github.com/glanceapp/glance) — zelf-gehoste dashboardhub met widgets (feeds, containers, agenda) in één binary.
 - [scanopy/scanopy](https://github.com/scanopy/scanopy) — netwerkdiagrammen die zichzelf bijwerken op basis van wat er echt op het netwerk staat.
 - [homarr-labs/dashboard-icons](https://github.com/homarr-labs/dashboard-icons) — 3.400+ iconen voor dashboards, als SVG/PNG/WEBP via een gratis CDN; scheelt eigen iconenwerk.
 
