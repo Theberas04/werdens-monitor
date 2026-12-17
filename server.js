@@ -790,19 +790,42 @@ function belNodig(alert) {
   return { bellen: true, reden: 'ernst ' + ernst + ' binnen niveau "' + niveau + '"' };
 }
 
-function stuurJarvis(tekst, reden) {
-  return fetch(belUrl() + '/api/melding', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ tekst, reden: reden || 'monitor' }),
-    signal: AbortSignal.timeout(45000),
-  }).then(async (antwoord) => {
-    const lijf = await antwoord.text();
-    let d = {};
-    try { d = JSON.parse(lijf); } catch { /* ruwe tekst */ }
-    if (!antwoord.ok || d.gelukt === false) throw new Error(d.fout || ('HTTP ' + antwoord.status));
-    return d;
-  });
+// Jarvis maakt de spraak binnen het verzoek, dus een hapering daar kan even
+// duren. We wachten niet eindeloos: eerst een korte gezondheidscontrole (dan
+// weet je meteen of hij er is), daarna een begrensde wachttijd op de oproep.
+// De twee tijden zijn met omgevingsvariabelen te verkorten, zodat de tests niet
+// twintig seconden hoeven te wachten.
+const JARVIS_GEZONDHEID_MS = Math.max(300, Number(process.env.JARVIS_GEZONDHEID_MS) || 3000);
+const JARVIS_OPROEP_MS = Math.max(300, Number(process.env.JARVIS_OPROEP_MS) || 20000);
+
+async function stuurJarvis(tekst, reden) {
+  const basis = belUrl();
+  try {
+    const gezond = await fetch(basis + '/health', { signal: AbortSignal.timeout(JARVIS_GEZONDHEID_MS) });
+    if (!gezond.ok) throw new Error('HTTP ' + gezond.status);
+  } catch (e) {
+    throw new Error('Jarvis is niet bereikbaar op ' + basis + ' (' + e.message + ')');
+  }
+  let antwoord;
+  try {
+    antwoord = await fetch(basis + '/api/melding', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ tekst, reden: reden || 'monitor' }),
+      signal: AbortSignal.timeout(JARVIS_OPROEP_MS),
+    });
+  } catch (e) {
+    if (e.name === 'TimeoutError' || /aborted/i.test(e.message)) {
+      throw new Error('Jarvis antwoordde niet binnen ' + Math.round(JARVIS_OPROEP_MS / 1000) +
+        ' seconden — de oproep kan alsnog doorgaan, kijk op ' + basis);
+    }
+    throw new Error('Jarvis is niet bereikbaar op ' + basis + ' (' + e.message + ')');
+  }
+  const lijf = await antwoord.text();
+  let d = {};
+  try { d = JSON.parse(lijf); } catch { /* ruwe tekst */ }
+  if (!antwoord.ok || d.gelukt === false) throw new Error(d.fout || ('HTTP ' + antwoord.status));
+  return d;
 }
 
 function belBijMelding(alert) {
@@ -2211,6 +2234,8 @@ async function verwerk(req, res) {
       return json(res, 200, { ok: true, tekst: tekstTest });
     } catch (e) {
       zetInstelling('jarvis_laatst_fout', nu() + ' — ' + e.message);
+      db.prepare('INSERT INTO gebeurtenissen(op,soort,ip,tekst) VALUES(?,?,?,?)')
+        .run(nu(), 'jarvis', '', 'Testbelletje mislukte: ' + e.message);
       return fout(res, 502, 'Jarvis bellen mislukte: ' + e.message);
     }
   }

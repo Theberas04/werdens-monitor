@@ -18,6 +18,9 @@ process.env.ADMIN_PASSWORD = 'testwachtwoord123';
 process.env.GITHUB_TOKEN = '';
 process.env.PORT = '0';
 process.env.PUBLIEK_POORT = '0';
+// Korte wachttijden, zodat de tests niet twintig seconden hoeven te wachten.
+process.env.JARVIS_GEZONDHEID_MS = '600';
+process.env.JARVIS_OPROEP_MS = '700';
 
 const { server, db, bel } = require('../server');
 
@@ -64,6 +67,11 @@ test.before(async () => {
     let lijf = '';
     vraag.on('data', (c) => { lijf += c; });
     vraag.on('end', () => {
+      // De gezondheidscontrole telt niet mee als oproep.
+      if (vraag.url.startsWith('/health')) {
+        antwoord.writeHead(200, { 'content-type': 'application/json' });
+        return antwoord.end('{"status":"ok","versie":"1.0.0"}');
+      }
       nepJarvis.verzoeken.push(JSON.parse(lijf || '{}'));
       antwoord.writeHead(200, { 'content-type': 'application/json' });
       antwoord.end(JSON.stringify({ gelukt: true, melding: 'ok' }));
@@ -195,8 +203,13 @@ test('een melding die niet mag bellen laat de telefoon met rust', async () => {
 
 test('een kapotte Jarvis laat de melding bestaan en logt de fout', async () => {
   await alsJson('/api/instellingen', { method: 'PATCH', lichaam: { jarvis_url: 'http://127.0.0.1:9' } });
+  const begon = Date.now();
   const r = await alsJson('/api/belregels/test', { method: 'POST', lichaam: {} });
   assert.equal(r.status, 502);
+  assert.match(r.data.fout, /niet bereikbaar/, 'de melding zegt niet dat Jarvis onbereikbaar is');
+  assert.ok(Date.now() - begon < 3000, 'de monitor bleef te lang wachten op een Jarvis die er niet is');
+  const mislukt = db.prepare("SELECT tekst FROM gebeurtenissen WHERE soort='jarvis' AND ip='' ORDER BY id DESC").get();
+  assert.match(mislukt.tekst, /Testbelletje mislukte: .*niet bereikbaar/);
   const st = await alsJson('/api/instellingen');
   assert.match(st.data.jarvis_laatst_fout, /fetch failed|mislukte/);
   const alert = maakAlert('host neer', 'kritiek', '192.168.1.55', 'Host is niet meer bereikbaar');
@@ -244,4 +257,29 @@ test('de agent-API laat per melding zien of Jarvis zou bellen', async () => {
   assert.equal(regels.standaard, 'kritiek');
   assert.ok(Array.isArray(regels.regels));
   assert.ok(regels.labels.kritiek);
+});
+
+test('een Jarvis die niet antwoordt geeft snel een duidelijke melding in plaats van een langdurige 502', async () => {
+  // Een nep-Jarvis die de gezondheidscontrole netjes beantwoordt maar de oproep
+  // laat hangen: precies het gedrag dat de monitor eerder 45 seconden liet wachten.
+  const traag = http.createServer((vraag, antwoord) => {
+    if (vraag.url.startsWith('/health')) {
+      antwoord.writeHead(200, { 'content-type': 'application/json' });
+      return antwoord.end('{"status":"ok"}');
+    }
+    // bewust nooit antwoorden
+  });
+  await new Promise((r) => traag.listen(0, '127.0.0.1', r));
+  await alsJson('/api/instellingen', { method: 'PATCH', lichaam: { jarvis_url: 'http://127.0.0.1:' + traag.address().port } });
+  const begon = Date.now();
+  const r = await alsJson('/api/belregels/test', { method: 'POST', lichaam: {} });
+  const duur = Date.now() - begon;
+  assert.equal(r.status, 502);
+  assert.match(r.data.fout, /antwoordde niet binnen/, 'de melding legt niet uit dat Jarvis niet antwoordde');
+  assert.ok(duur < 5000, 'de monitor wachtte ' + duur + ' ms, dat is te lang');
+  const st = await alsJson('/api/instellingen');
+  assert.match(st.data.jarvis_laatst_fout, /antwoordde niet binnen/);
+  await alsJson('/api/instellingen', { method: 'PATCH', lichaam: { jarvis_url: 'http://127.0.0.1:' + nepJarvis.poort } });
+  traag.closeAllConnections?.();
+  traag.close();
 });
