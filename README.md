@@ -758,6 +758,13 @@ test/                  node:test, 45 tests (incl. SLA, prioriteitsmatrix, kennis
 docs/                  schermafbeeldingen, hero en de demo-video
 ```
 
+## Gerelateerde projecten
+
+Bekeken als inspiratie voor dit dashboard; er is geen code uit die projecten overgenomen.
+
+- [scanopy/scanopy](https://github.com/scanopy/scanopy) — netwerkdiagrammen die zichzelf bijwerken op basis van wat er echt op het netwerk staat.
+- [homarr-labs/dashboard-icons](https://github.com/homarr-labs/dashboard-icons) — 3.400+ iconen voor dashboards, als SVG/PNG/WEBP via een gratis CDN; scheelt eigen iconenwerk.
+
 ## Licentie
 
 Eigen werk van Werdens Media. Checkmk is alleen als inspiratie gebruikt voor de
