@@ -9,7 +9,7 @@
 <link rel="icon" href="/icon-192.png" type="image/png">
 <link rel="mask-icon" href="/favicon.svg" color="#1d4ed8">
 <link rel="apple-touch-icon" href="/icon-192.png">
-<meta name="version" content="1.17.0">
+<meta name="version" content="1.18.0">
 <style>
 :root{
   --bg:#070b10; --pane:#0e151d; --pane2:#111b25; --pane3:#16222e;
@@ -370,13 +370,26 @@ header.kop{position:sticky;top:0;z-index:30;background:rgba(255,255,255,.88);
 .merk .naam{font-size:17px;letter-spacing:-.025em;color:var(--txt)}
 .merk .sub{color:var(--muted2);letter-spacing:.08em}
 
-nav.tabs{gap:2px;border-bottom:1px solid var(--line);margin-bottom:20px}
-nav.tabs button{color:var(--muted);border-bottom:2px solid transparent;border-radius:0;padding:11px 13px;font-weight:600}
-nav.tabs button:hover{color:var(--accent)}
-nav.tabs button.actief{color:var(--accent);border-bottom-color:var(--accent);
-  background:linear-gradient(to top,var(--accent-soft),transparent 78%)}
-nav.tabs button.actief svg{color:var(--accent)}
+/* De tabbladen staan in één balk die netjes afbreekt naar een tweede regel in
+   plaats van als één lange regel van het scherm te lopen: eerst bleven
+   Meldingen, Grafieken, Tickets en Instellingen buiten beeld. Ze staan in
+   blokken bij elkaar (wat je zelf beheert, wat je in de gaten houdt, de
+   diensten) met een iets ruimer tussenstuk ertussen. */
+nav.tabs{display:flex;flex-wrap:wrap;align-items:center;gap:4px 12px;overflow:visible;
+  background:var(--pane);border:1px solid var(--line);border-radius:14px;
+  box-shadow:var(--schaduw);padding:6px;margin:0 0 18px}
+nav.tabs .tabgroep{display:flex;flex-wrap:wrap;align-items:center;gap:2px}
+nav.tabs button{color:var(--muted);border:0;border-radius:9px;padding:9px 12px;font-weight:600;
+  background:transparent;border-bottom:0;transition:background .14s ease,color .14s ease}
+nav.tabs button:hover{color:var(--accent);background:var(--pane2)}
+nav.tabs button.actief{color:#fff;background:var(--accent);border:0;box-shadow:0 1px 2px rgba(15,23,42,.18)}
+nav.tabs button.actief:hover{color:#fff}
+nav.tabs button.actief svg{color:#fff}
 nav.tabs .teller{background:var(--pane3);color:var(--muted);border-color:var(--line)}
+/* Een leeg teller-bolletje tekenen we niet: zonder dit zie je bij zeven tabs een
+   loos grijs streepje naast de naam. */
+nav.tabs .teller:empty{display:none}
+nav.tabs button.actief .teller{background:rgba(255,255,255,.26);color:#fff;border-color:transparent}
 nav.tabs .teller.alarm{background:var(--red-soft);color:var(--red);border-color:#f3cccc}
 
 .kaart{background:var(--pane);border:1px solid var(--line);border-radius:var(--r);box-shadow:var(--schaduw)}
@@ -513,8 +526,15 @@ details.uitklap[open]>summary{border-color:var(--line)}
 @media(max-width:760px){
   header.kop{padding:10px 0}
   .merk .logo{width:38px;height:38px}
-  nav.tabs{grid-template-columns:repeat(6,1fr);background:rgba(255,255,255,.97)}
-  nav.tabs button.actief{background:var(--accent-soft)}
+  nav.tabs{display:grid;grid-template-columns:repeat(6,1fr);gap:0;background:rgba(255,255,255,.97);
+    border:0;border-top:1px solid var(--line);border-radius:0;box-shadow:none;
+    padding:6px 4px calc(6px + env(safe-area-inset-bottom))}
+  nav.tabs .tabgroep{display:contents}
+  nav.tabs button{flex-direction:column;gap:3px;padding:6px 2px 4px;font-size:10.5px;
+    min-height:46px;border-radius:9px;justify-content:center;text-align:center}
+  nav.tabs button.actief{background:var(--accent-soft);color:var(--accent);box-shadow:none}
+  nav.tabs button.actief svg{color:var(--accent)}
+  nav.tabs button.actief .teller{background:var(--pane3);color:var(--muted);border-color:var(--line)}
   .host-kop h2{font-size:19px}
 }
 
@@ -627,54 +647,64 @@ details.uitklap[open]>summary{border-color:var(--line)}
   </header>
 
   <nav class="tabs" id="tabs">
-    <button data-tab="overzicht" class="actief">
+    <span class="tabgroep">
+      <button data-tab="overzicht" class="actief">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><rect x="3" y="3" width="7" height="9" rx="1.5"/><rect x="14" y="3" width="7" height="5" rx="1.5"/><rect x="14" y="12" width="7" height="9" rx="1.5"/><rect x="3" y="16" width="7" height="5" rx="1.5"/></svg>
       <span class="navfull">Overzicht</span><span class="navkort">Start</span>
     </button>
-    <button data-tab="projecten">
+    </span>
+    <span class="tabgroep">
+      <button data-tab="projecten">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19V7a2 2 0 012-2h4l2 2h6a2 2 0 012 2v10a2 2 0 01-2 2H6a2 2 0 01-2-2z"/></svg>
       <span class="navfull">Projecten</span><span class="navkort">Repos</span><span class="teller" id="tab-projecten"></span>
     </button>
-    <button data-tab="websites">
+      <button data-tab="websites">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c2.5 2.6 2.5 15.4 0 18M12 3c-2.5 2.6-2.5 15.4 0 18"/></svg>
       <span class="navfull">Websites</span><span class="navkort">Sites</span><span class="teller" id="tab-sites"></span>
     </button>
-    <button data-tab="hosts">
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="7" rx="2"/><rect x="3" y="13" width="18" height="7" rx="2"/><path d="M7 7.5h.01M7 16.5h.01"/></svg>
-      <span class="navfull">IP-adressen</span><span class="navkort">IP's</span><span class="teller" id="tab-hosts"></span>
-    </button>
-    <button data-tab="servers">
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="7" rx="2"/><rect x="3" y="14" width="18" height="7" rx="2"/><path d="M7 6.5h.01M7 17.5h.01M12 6.5h5M12 17.5h5"/></svg>
-      <span class="navfull">Servers</span><span class="navkort">Servers</span><span class="teller" id="tab-servers"></span>
-    </button>
-    <button data-tab="apparaten">
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l8 4.5v9L12 21l-8-4.5v-9L12 3z"/><path d="M12 12l8-4.5M12 12v9M12 12L4 7.5"/></svg>
-      <span class="navfull">Apparaten</span><span class="navkort">Lab</span><span class="teller" id="tab-apparaten"></span>
-    </button>
-    <button data-tab="koffers">
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 8h16v11a1 1 0 01-1 1H5a1 1 0 01-1-1z"/><path d="M9 8V6a2 2 0 012-2h2a2 2 0 012 2v2"/><path d="M4 12.5h16"/></svg>
-      <span class="navfull">Koffers</span><span class="navkort">Koffer</span><span class="teller" id="tab-koffers"></span>
-    </button>
-    <button data-tab="software">
+      <button data-tab="software">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M8 9l-4 3 4 3"/><path d="M16 9l4 3-4 3"/><path d="M13 5l-2 14"/></svg>
       <span class="navfull">Software</span><span class="navkort">Apps</span><span class="teller" id="tab-software"></span>
     </button>
-    <button data-tab="meldingen">
+    </span>
+    <span class="tabgroep">
+      <button data-tab="hosts">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="7" rx="2"/><rect x="3" y="13" width="18" height="7" rx="2"/><path d="M7 7.5h.01M7 16.5h.01"/></svg>
+      <span class="navfull">IP-adressen</span><span class="navkort">IP's</span><span class="teller" id="tab-hosts"></span>
+    </button>
+      <button data-tab="servers">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="7" rx="2"/><rect x="3" y="14" width="18" height="7" rx="2"/><path d="M7 6.5h.01M7 17.5h.01M12 6.5h5M12 17.5h5"/></svg>
+      <span class="navfull">Servers</span><span class="navkort">Servers</span><span class="teller" id="tab-servers"></span>
+    </button>
+      <button data-tab="apparaten">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l8 4.5v9L12 21l-8-4.5v-9L12 3z"/><path d="M12 12l8-4.5M12 12v9M12 12L4 7.5"/></svg>
+      <span class="navfull">Apparaten</span><span class="navkort">Lab</span><span class="teller" id="tab-apparaten"></span>
+    </button>
+      <button data-tab="koffers">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 8h16v11a1 1 0 01-1 1H5a1 1 0 01-1-1z"/><path d="M9 8V6a2 2 0 012-2h2a2 2 0 012 2v2"/><path d="M4 12.5h16"/></svg>
+      <span class="navfull">Koffers</span><span class="navkort">Koffer</span><span class="teller" id="tab-koffers"></span>
+    </button>
+    </span>
+    <span class="tabgroep">
+      <button data-tab="meldingen">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3a6 6 0 00-6 6v4l-2 3h16l-2-3V9a6 6 0 00-6-6z"/><path d="M10 20a2 2 0 004 0"/></svg>
       <span class="navfull">Meldingen</span><span class="navkort">Alarm</span><span class="teller" id="tab-meldingen"></span>
     </button>
-    <button data-tab="grafieken">
+      <button data-tab="grafieken">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 20h18"/><path d="M6 20V9l4 4 3-7 5 9"/></svg>
       <span class="navfull">Grafieken</span><span class="navkort">Grafiek</span>
     </button>
-    <button data-tab="tickets">
+      <button data-tab="tickets">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 8a2 2 0 012-2h12a2 2 0 012 2v2a2 2 0 000 4v2a2 2 0 01-2 2H6a2 2 0 01-2-2v-2a2 2 0 000-4z"/><path d="M12 6v2M12 11v2M12 16v2"/></svg>
       <span class="navfull">Tickets</span><span class="navkort">Tickets</span><span class="teller" id="tab-tickets"></span>
     </button>
-    <button data-tab="instellingen">
+    </span>
+    <span class="tabgroep">
+      <button data-tab="instellingen">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M19.1 4.9L17 7M7 17l-2.1 2.1"/></svg>
       <span class="navfull">Instellingen</span><span class="navkort">Beheer</span>
     </button>
+    </span>
   </nav>
 
   <main id="beeld"></main>
