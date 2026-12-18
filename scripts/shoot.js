@@ -149,6 +149,14 @@ async function doel() {
   await schiet('instellingen-flightcase-desktop.png');
   await eval_(`window.scrollTo(0, 0)`);
 
+  // De ontvangende kant: de kaart waar het meldadres, de sleutel en het laatst ontvangen bericht staan.
+  await eval_(`(() => { const b = document.querySelector('nav.tabs button[data-tab="instellingen"]'); if (b) b.click(); return true; })()`);
+  await wacht(1600);
+  await eval_(`(() => { const k = document.querySelector('#koffer-instellingen-kaart'); if (!k) return false; k.scrollIntoView({ block: 'center' }); return true; })()`);
+  await wacht(500);
+  await schiet('instellingen-koffer-poort-desktop.png');
+  await eval_(`window.scrollTo(0, 0)`);
+
   // mobiel: 412×915 (Pixel-formaat), daarna elke tab
   await stuur('Emulation.setDeviceMetricsOverride', { width: 412, height: 915, deviceScaleFactor: 1, mobile: true });
   await wacht(1200);

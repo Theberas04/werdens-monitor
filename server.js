@@ -32,6 +32,11 @@ let netwerkLaatst = null;
 let netwerkGevonden = [];
 
 const POORT = Number(process.env.PORT || 8080);
+// De koffer van de innamesoftware kan zijn stand naar dit dashboard sturen. Met KOFFER_POORT komt
+// daar een eigen luisteraar voor op een eigen adres (KOFFER_BIND); 0 = uit. De standaard 0 houdt de
+// functie uit tot je hem aanzet, zodat een bestaande installatie niets merkt.
+const KOFFER_POORT = Number(process.env.KOFFER_POORT || 0);
+const KOFFER_BIND = process.env.KOFFER_BIND || '0.0.0.0';
 const BASIS = process.env.BASE_URL || ('http://localhost:' + POORT);
 const DB_PATH = process.env.DB_PATH || path.join(__dirname, 'data', 'monitor.db');
 const DATA_MAP = path.dirname(DB_PATH);
@@ -210,6 +215,11 @@ db.exec(`CREATE TABLE IF NOT EXISTS kennisbank(
 db.exec(`CREATE TABLE IF NOT EXISTS meldpogingen(
   id INTEGER PRIMARY KEY AUTOINCREMENT, ip TEXT NOT NULL DEFAULT '', op TEXT NOT NULL);`);
 db.exec(`CREATE INDEX IF NOT EXISTS idx_meldpogingen ON meldpogingen(ip, op)`);
+// De standen die een koffer zelf naar dit dashboard stuurt (POST /meld). Eén rij per machine met
+// het laatste, volledige bericht als JSON en het tijdstip van ontvangst door dit dashboard. We
+// bewaren het hele bericht, zodat onbekende velden van de innamesoftware niet verloren gaan.
+db.exec(`CREATE TABLE IF NOT EXISTS koffer_standen(
+  machine TEXT PRIMARY KEY, bericht TEXT NOT NULL DEFAULT '', ontvangen TEXT NOT NULL DEFAULT '');`);
 
 const nu = () => new Date().toISOString();
 function instelling(sleutel, standaard = '') {
@@ -250,6 +260,16 @@ function meldAdres() {
   return 'http://' + host + ':' + poort + '/melden';
 }
 
+// Het adres dat de koffers moeten invullen om hun stand naar dit dashboard te sturen. Afgeleid van
+// KOFFER_BIND en KOFFER_POORT; staat die poort uit, dan is het dashboard-adres zelf het kanaal
+// (POST /meld werkt ook op de gewone poort).
+function kofferMeldAdres() {
+  const lan = Object.values(os.networkInterfaces()).flat().find((n) => n && n.family === 'IPv4' && !n.internal);
+  const host = KOFFER_BIND && KOFFER_BIND !== '0.0.0.0' ? KOFFER_BIND : (lan ? lan.address : 'localhost');
+  const poort = KOFFER_POORT > 0 && KOFFER_POORT !== POORT ? KOFFER_POORT : POORT;
+  return 'http://' + host + ':' + poort + '/meld';
+}
+
 // Welke IP-adressen heeft deze machine echt? Nodig om te controleren of
 // PUBLIEK_BIND bestaat vóór de publieke luisteraar start; anders faalt hij met
 // EADDRNOTAVAIL en zie je alleen een regel in het log.
@@ -262,6 +282,10 @@ function lokaleAdressen() {
 // Of de publieke luisteraar er echt staat. Het dashboard blijft bruikbaar als
 // hij niet start; hier lees je waarom.
 const publiekStatus = { luistert: false, adres: '', fout: '' };
+
+// Of de koffer-luisteraar er echt staat. Net als bij de meldpagina blijft het dashboard bruikbaar
+// als hij niet start; hier lees je waarom.
+const kofferStatus = { luistert: false, adres: '', fout: '' };
 
 // Onthoud het adres waarmee je binnenkomt, zodat de Slack-link naar de plek
 // wijst waar je de monitor echt opent (bijvoorbeeld achter een reverse proxy).
@@ -1680,6 +1704,11 @@ async function verwerk(req, res) {
   }
   if (pad === '/api/melden' && methode === 'POST') return publiekeMelding(req, res);
 
+  // ── de flightcase: de koffer stuurt zijn stand naar dit dashboard ───────────
+  // Geen beheerderssessie nodig: de innamesoftware heeft die niet. De sleutel in de header
+  // (X-Koffer-Sleutel) is de drempel. Werkt op de dashboard-poort én op de koffer-poort.
+  if ((pad === '/meld' || pad === '/api/koffer/stand') && methode === 'POST') return kofferStand(req, res);
+
   // Hardware-agent: elke server heeft zijn eigen token, geen beheerderssessie.
   if (pad === '/api/agent/hardware' && methode === 'POST') {
     const token = String(req.headers['x-agent-token'] || '').trim();
@@ -2242,9 +2271,15 @@ async function verwerk(req, res) {
   }
   // ── de flightcase: waar elke koffer staat en wat hij doet ──────────────────
   if (pad === '/api/koffers' && methode === 'GET') {
-    return json(res, 200, await koffers.haalKoffers(instelling('koffers_bronnen'), {
-      eigenLocatie: koffers.eigenLocatieVan(instelling('eigen_locatie')),
-    }));
+    const eigen = koffers.eigenLocatieVan(instelling('eigen_locatie'));
+    const opgehaald = await koffers.haalKoffers(instelling('koffers_bronnen'), { eigenLocatie: eigen });
+    // De standen die een koffer zelf naar dit dashboard stuurde, naast de opgehaalde bronnen. Per
+    // machine één regel: de versste wint en de andere weg wordt erbij genoemd.
+    const rijen = db.prepare('SELECT machine, bericht, ontvangen FROM koffer_standen').all();
+    const gepusht = koffers.gepushteRegels(rijen, { eigenLocatie: eigen });
+    opgehaald.gepusht = gepusht.length;
+    opgehaald.koffers = koffers.voegSamen(opgehaald.koffers, gepusht);
+    return json(res, 200, opgehaald);
   }
   // ── grafieken (Grafana-achtig: tijdreeksen + annotaties) ───────────────────
   if (pad === '/api/grafiek' && methode === 'GET') {
@@ -2511,6 +2546,16 @@ async function verwerk(req, res) {
       koffers_bronnen: instelling('koffers_bronnen'),
       eigen_locatie: instelling('eigen_locatie'),
       eigen_locatie_actief: koffers.eigenLocatieVan(instelling('eigen_locatie')),
+      koffer_sleutel: instelling('koffer_sleutel'),
+      koffer_sleutel_ingesteld: !!instelling('koffer_sleutel'),
+      koffer_poort: KOFFER_POORT,
+      koffer_bind: KOFFER_BIND,
+      koffer_luistert: kofferStatus.luistert,
+      koffer_adres: kofferStatus.adres,
+      koffer_fout: kofferStatus.fout,
+      koffer_meld_adres: kofferMeldAdres(),
+      koffer_laatst_ontvangen: instelling('koffer_laatst_ontvangen'),
+      koffer_laatst_machine: instelling('koffer_laatst_machine'),
       slack_laatst: instelling('slack_laatst'),
       slack_laatst_fout: instelling('slack_laatst_fout'),
       jarvis_aan: belAan(),
@@ -2538,6 +2583,13 @@ async function verwerk(req, res) {
     }
     if (body.agent_token === 'nieuw') {
       zetInstelling('agent_token', crypto.randomBytes(24).toString('hex'));
+    }
+    // De sleutel die de koffers meesturen bij hun stand. 'nieuw' maakt een verse sleutel; een lege
+    // waarde zet hem uit, zodat het dashboard weer alles aanneemt (alleen binnen het eigen netwerk).
+    if (body.koffer_sleutel === 'nieuw') {
+      zetInstelling('koffer_sleutel', crypto.randomBytes(24).toString('hex'));
+    } else if (body.koffer_sleutel !== undefined) {
+      zetInstelling('koffer_sleutel', tekst(body.koffer_sleutel, 200));
     }
     if (body.admin_naam) zetInstelling('admin_naam', tekst(body.admin_naam, 40));
     if (body.slack_webhook !== undefined) {
@@ -3010,6 +3062,34 @@ async function publiekeMelding(req, res) {
   return json(res, 201, { ok: true, ticket: { id: r.lastInsertRowid, titel: t.titel, prioriteit } });
 }
 
+// ── de flightcase: een stand ontvangen van de koffer ─────────────────────────
+// De innamesoftware op de koffer (T. Werdens Media Ingest) stuurt zijn statusbericht zelf naar dit
+// dashboard: POST <adres>/meld met de header X-Koffer-Sleutel: <sleutel> en een JSON-bericht. Dat
+// protocol ligt vast, dus dit dashboard accepteert het zoals het komt. Staat er een sleutel in de
+// instellingen, dan moet die kloppen; staat de sleutel leeg, dan accepteren we alles (alleen binnen
+// het eigen netwerk). Het hele bericht wordt bewaard, zodat onbekende velden niet verloren gaan.
+async function kofferStand(req, res) {
+  const sleutel = String(instelling('koffer_sleutel') || '').trim();
+  const meegegeven = String(req.headers['x-koffer-sleutel'] || '').trim();
+  if (sleutel && !veiligGelijk(meegegeven, sleutel)) {
+    return fout(res, 401, 'De sleutel klopt niet. Vul in de innamesoftware dezelfde sleutel in als in '
+      + 'dit dashboard (Instellingen → Koffers die naar dit dashboard sturen).');
+  }
+  const body = await leesBody(req).catch(() => null);
+  if (!body || typeof body !== 'object' || Array.isArray(body)) {
+    return fout(res, 400, 'Het bericht is niet leesbaar: stuur JSON met in elk geval een machine-naam.');
+  }
+  const machine = tekst(body.machine, 120);
+  if (!machine) return fout(res, 400, 'Het bericht mist een machine-naam (het veld "machine").');
+  const ontvangen = nu();
+  db.prepare('INSERT INTO koffer_standen(machine,bericht,ontvangen) VALUES(?,?,?) '
+    + 'ON CONFLICT(machine) DO UPDATE SET bericht=excluded.bericht, ontvangen=excluded.ontvangen')
+    .run(machine, JSON.stringify(body), ontvangen);
+  zetInstelling('koffer_laatst_ontvangen', ontvangen);
+  zetInstelling('koffer_laatst_machine', machine);
+  return json(res, 200, { ok: true, ontvangen, machine });
+}
+
 // ── publieke meldpagina op een eigen adres ──────────────────────────────────
 // Het dashboard en de meldpagina hoeven niet op hetzelfde adres te staan. Met
 // PUBLIEK_POORT start er een tweede luisteraar die alleen de meldpagina en haar
@@ -3053,6 +3133,31 @@ async function publiekVerwerk(req, res) {
 const publiekServer = http.createServer((req, res) => {
   publiekVerwerk(req, res).catch((e) => {
     console.error('Fout in publiek verzoek ' + req.method + ' ' + req.url + ': ' + (e && e.stack || e));
+    if (!res.headersSent) fout(res, 500, 'Interne fout');
+  });
+});
+
+// ── de koffer-luisteraar op een eigen adres ─────────────────────────────────
+// De koffer hoeft niet op de dashboard-poort te posten. Met KOFFER_POORT komt er een tweede
+// luisteraar die ALLEEN de koffer-routes bedient: POST /meld, POST /api/koffer/stand en /healthz.
+// Al het andere geeft hier een 404; het dashboard hoort niet mee te liften op dit adres.
+async function kofferVerwerk(req, res) {
+  const ruwe = String(req.url || '/');
+  let url;
+  try {
+    url = new URL(ruwe.startsWith('//') ? ruwe.replace(/^\/+/, '/') : ruwe, 'http://koffer.local');
+  } catch { return fout(res, 400, 'Ongeldig verzoek'); }
+  const pad = url.pathname;
+  const methode = req.method;
+
+  if (pad === '/healthz') return stuur(res, 200, 'ok', { 'content-type': 'text/plain', 'x-werdensmonitor': 'koffer', 'cache-control': 'no-store' });
+  if ((pad === '/meld' || pad === '/api/koffer/stand') && methode === 'POST') return kofferStand(req, res);
+  return stuur(res, 404, 'Niet gevonden', { 'content-type': 'text/plain; charset=utf-8', 'x-werdensmonitor': 'koffer', 'cache-control': 'no-store' });
+}
+
+const kofferServer = http.createServer((req, res) => {
+  kofferVerwerk(req, res).catch((e) => {
+    console.error('Fout in koffer-verzoek ' + req.method + ' ' + req.url + ': ' + (e && e.stack || e));
     if (!res.headersSent) fout(res, 500, 'Interne fout');
   });
 });
@@ -3104,6 +3209,27 @@ if (require.main === module) {
       console.log('Publieke meldpagina luistert op ' + PUBLIEK_BIND + ':' + PUBLIEK_POORT + (PUBLIEK_BIND === '0.0.0.0' ? ' (alle adressen)' : ''));
     });
   }
+  // De koffer-luisteraar op zijn eigen adres: de innamesoftware post hier zijn standen. Een fout
+  // hier mag het dashboard niet meeslepen — zonder koffer-poort blijft alles werken, alleen de
+  // standen komen dan niet binnen.
+  if (KOFFER_POORT > 0 && KOFFER_POORT !== POORT) {
+    kofferServer.on('error', (e) => {
+      kofferStatus.luistert = false;
+      kofferStatus.fout = e.message;
+      console.error('Koffers luisteren niet op ' + KOFFER_BIND + ':' + KOFFER_POORT + ' — ' + e.message);
+      if (KOFFER_BIND && KOFFER_BIND !== '0.0.0.0' && !lokaleAdressen().includes(KOFFER_BIND)) {
+        console.error('Het adres ' + KOFFER_BIND + ' staat niet op deze machine. Beschikbaar: ' + (lokaleAdressen().join(', ') || 'geen'));
+        console.error('Geef de container eerst dat adres (op de Proxmox-host: bash deploy/proxmox/koffer-ip.sh) of zet KOFFER_BIND terug op 0.0.0.0.');
+      }
+    });
+    kofferServer.listen(KOFFER_POORT, KOFFER_BIND, () => {
+      kofferStatus.luistert = true;
+      const lan = lokaleAdressen()[0];
+      const toon = KOFFER_BIND && KOFFER_BIND !== '0.0.0.0' ? KOFFER_BIND : (lan || 'localhost');
+      kofferStatus.adres = 'http://' + toon + ':' + KOFFER_POORT;
+      console.log('Koffers luisteren op ' + KOFFER_BIND + ':' + KOFFER_POORT + (KOFFER_BIND === '0.0.0.0' ? ' (alle adressen)' : ''));
+    });
+  }
   setTimeout(() => meetRonde().catch(() => {}), 1500);
   setTimeout(() => serverRonde().catch(() => {}), 2500);
   setInterval(() => serverRonde().catch(() => {}), 30e3);
@@ -3118,6 +3244,6 @@ if (require.main === module) {
   setInterval(() => db.prepare('DELETE FROM sessies WHERE verloopt < ?').run(nu()), 3600e3);
 }
 
-module.exports = { server, publiekServer, db, app: { overzicht, meetSite, siteBeeld, ticketVanBody, siteVanBody }, tickets, sites, projecten, sessies, meld, apparaten, wachtwoordAfpruk: wachtwoordAfdruk,
+module.exports = { server, publiekServer, kofferServer, db, app: { overzicht, meetSite, siteBeeld, ticketVanBody, siteVanBody }, tickets, sites, projecten, sessies, meld, apparaten, wachtwoordAfpruk: wachtwoordAfdruk,
   // Voor de tests: de bel-logica los kunnen aanroepen zonder een telefoon.
   bel: { nodig: belNodig, tekst: belTekstVoor, bijMelding: belBijMelding, beeld: belBeeld, regel: belRegelVoor } };

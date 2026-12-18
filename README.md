@@ -62,10 +62,11 @@ dienst herstarten). Zo is één dashboard-login genoeg en hoef je niet bij elke
 app een eigen beheerderswachtwoord te hebben. Zie [Mijn software](#mijn-software).
 
 **Koffers (de flightcase)** — de innamesoftware op de flightcase meldt zijn stand
-aan het meldpunt in de studio; dit dashboard haalt die standen op en toont per
-koffer wat hij doet, hoe vers dat bericht is én waar hij staat — met de afstand en
-de richting vanaf de studio en een link naar de kaart. Een koffer die niets meer
-meldt staat bovenaan. Zie [De flightcase](#de-flightcase).
+aan het meldpunt in de studio, en kan die stand ook **zelf naar dit dashboard
+sturen** op een eigen adres; dit dashboard haalt de standen op, toont per koffer
+wat hij doet, hoe vers dat bericht is én waar hij staat — met de afstand en de
+richting vanaf de studio en een link naar de kaart. Een koffer die niets meer
+meldt staat bovenaan. Zie [De flightcase](#de-flightcase-de-koffer-kan-zijn-stand-naar-dit-dashboard-sturen-op-een-eigen-adres).
 
 ## Welke Checkmk-functies zitten erin
 
@@ -380,7 +381,7 @@ zelf een `git pull` krijgen.
 
 ![Gevonden op het netwerk](docs/img/software-netwerk-desktop.png)
 
-## De flightcase
+## De flightcase: de koffer kan zijn stand naar dit dashboard sturen op een eigen adres
 
 De innamesoftware op de flightcase (Media Ingest) meldt zijn stand aan het meldpunt in de studio: wat
 hij doet, welke kaart erin zit, hoe ver de inname is, hoe vol de SSD's zijn — en **waar de koffer
@@ -405,6 +406,48 @@ van het laatste bericht, de plaats die de koffer zelf meldt en de afstand tot de
   gegokt.
 
 ![De bron van de koffers en de eigen locatie instellen](docs/img/instellingen-flightcase-desktop.png)
+
+### De koffer stuurt zijn stand naar dit dashboard
+
+Het dashboard haalt standen op, maar de koffer kan ze ook **zelf** sturen. De
+innamesoftware op de flightcase doet een `POST` met een JSON-statusbericht naar
+`http://<adres>:<poort>/meld`, met de sleutel in de header `X-Koffer-Sleutel`. Het
+bericht ligt vast (`machine`, `activiteit`, `kaart`, `productie`, `tijd`,
+`locatie`, `voortgang`, `temperatuur`, `schijven`, `waarschuwingen`, …); het
+dashboard bewaart het **hele** bericht, ook velden die het nog niet kent. De koffer
+verschijnt op de tab **Koffers** met bron *dit dashboard*, naast de standen die het
+ophaalt. Komt dezelfde machine via beide wegen binnen, dan staat er één regel: de
+**versste** bron wint en de andere weg wordt erbij genoemd.
+
+Dit adres en de sleutel stel je in op **Instellingen → Koffers die naar dit
+dashboard sturen**. Staat de sleutel leeg, dan neemt het dashboard alles aan —
+handig binnen het eigen netwerk, maar zet een sleutel als dat niet de bedoeling is:
+zonder sleutel kan iedereen die het adres kent een stand sturen. De knop **Nieuwe
+sleutel** maakt er één; het kaartje toont ook het laatst ontvangen bericht.
+
+![Koffers die naar dit dashboard sturen: het meldadres en de sleutel](docs/img/instellingen-koffer-poort-desktop.png)
+
+### Een eigen adres voor de koffers (Proxmox)
+
+Wil je dat de koffers op een **eigen IP-adres en poort** posten, los van het
+dashboard, dan krijgt de container een extra netwerkkaart. Dat doe je op de
+**Proxmox-host**, niet in de container:
+
+```bash
+IP=192.168.1.122 bash <(curl -fsSL https://raw.githubusercontent.com/Theberas04/werdens-monitor/refs/heads/main/deploy/proxmox/koffer-ip.sh)
+```
+
+(Staat de repo al op de host, dan kan het ook met
+`IP=192.168.1.122 bash deploy/proxmox/koffer-ip.sh`. Gebruikt de meldpagina al
+`net1`, geef dan `NET=net2` mee.)
+
+Het script geeft de container een extra kaart met dat adres, zet `KOFFER_BIND` en
+`KOFFER_POORT` (standaard `8082`) in `/etc/werdens-monitor.env` en herstart de
+dienst. `DROOG=1` laat alleen zien wat er zou gebeuren en `--verwijderen` draait
+het terug. Op dat adres bestaat **alleen** de koffer-route: `POST /meld`,
+`POST /api/koffer/stand` en `/healthz` — al het andere (ook `/api/overzicht`) geeft
+daar een 404. Staat `KOFFER_POORT=0` (de standaard), dan is die luisteraar uit en
+kan de koffer op de gewone dashboard-poort posten.
 
 ## Wachtwoord vergeten
 
@@ -496,6 +539,10 @@ gebruik daarvoor dit script of **Instellingen → Wachtwoord**.
 |---|---|
 | ![](docs/img/koffers-desktop.png) | ![](docs/img/koffers-mobiel.png) |
 
+| Instellingen — de koffers sturen naar dit dashboard | Instellingen — de bron en de eigen locatie |
+|---|---|
+| ![](docs/img/instellingen-koffer-poort-desktop.png) | ![](docs/img/instellingen-flightcase-desktop.png) |
+
 | Mijn software (mobiel) | Meldpagina (mobiel) |
 |---|---|
 | ![](docs/img/software-mobiel.png) | ![](docs/img/melden-mobiel.png) |
@@ -556,6 +603,8 @@ Zonder `ADMIN_PASSWORD` genereert de app er één en zet die in het log; zonder
 | `PORT` | `8080` | poort waarop het dashboard luistert |
 | `PUBLIEK_POORT` | `8081` | poort van de publieke meldpagina; `0` = uit |
 | `PUBLIEK_BIND` | `0.0.0.0` | IP-adres waarop de publieke meldpagina luistert |
+| `KOFFER_POORT` | `0` (uit) | poort waarop de koffers hun stand naar dit dashboard sturen |
+| `KOFFER_BIND` | `0.0.0.0` | IP-adres waarop de koffer-luisteraar staat |
 | `DB_PATH` | `data/monitor.db` | pad naar de SQLite-database |
 | `ADMIN_PASSWORD` | gegenereerd | wachtwoord van het beheerdersaccount |
 | `ADMIN_NAAM` | `tom` | naam in de kop van het dashboard |
