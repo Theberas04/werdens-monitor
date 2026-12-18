@@ -20,6 +20,7 @@ const TABS = [
   ['hosts', 'IP-adressen'],
   ['servers', 'Servers'],
   ['apparaten', 'Apparaten'],
+  ['koffers', 'Koffers'],
   ['software', 'Software'],
   ['tickets', 'Tickets'],
   ['instellingen', 'Instellingen'],
@@ -134,6 +135,19 @@ async function doel() {
   await schiet('server-detail-desktop.png');
   await eval_(`(() => { const b = document.querySelector('[data-terug]'); if (b) { b.click(); return true; } return false; })()`);
   await wacht(1200);
+
+  // De flightcase: de kaart waar de bron van de koffers en de eigen locatie staan, met de uitslag
+  // van "Bronnen testen" erbij — dat is precies wat je wilt zien als een koffer niet verschijnt.
+  await eval_(`(() => { const b = document.querySelector('nav.tabs button[data-tab="instellingen"]'); if (b) b.click(); return true; })()`);
+  await wacht(1800);
+  await eval_(`(() => { const k = document.querySelector('#kofferform'); if (!k) return false; k.scrollIntoView({ block: 'center' }); return true; })()`);
+  await wacht(600);
+  await eval_(`(() => { const b = document.querySelector('#koffer-test'); if (b) { b.click(); return true; } return false; })()`);
+  await wacht(1800);
+  await eval_(`(() => { const k = document.querySelector('#kofferform'); if (k) k.scrollIntoView({ block: 'center' }); return true; })()`);
+  await wacht(400);
+  await schiet('instellingen-flightcase-desktop.png');
+  await eval_(`window.scrollTo(0, 0)`);
 
   // mobiel: 412×915 (Pixel-formaat), daarna elke tab
   await stuur('Emulation.setDeviceMetricsOverride', { width: 412, height: 915, deviceScaleFactor: 1, mobile: true });

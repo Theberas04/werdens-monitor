@@ -923,3 +923,84 @@ test('wachtwoord vergeten: code via Slack, eenmalig geldig, en een nieuw wachtwo
     if (!koek) koek = oudeKoek;
   }
 });
+
+test('koffers: instellingen, validatie en het ophalen van een meldpunt', async () => {
+  // Zonder bronnen: een lege lijst, geen fout.
+  const leeg = await alsJson('/api/koffers');
+  assert.equal(leeg.status, 200);
+  assert.deepEqual(leeg.data.koffers, []);
+  assert.deepEqual(leeg.data.bronnen, []);
+
+  // Een bronregel zonder adres wordt geweigerd met de uitleg erbij.
+  const kapot = await alsJson('/api/instellingen', { method: 'PATCH', lichaam: { koffers_bronnen: 'kapot=' } });
+  assert.equal(kapot.status, 400);
+  assert.match(kapot.data.fout, /kofferlijst/);
+
+  // Een halve eigen locatie wordt geweigerd: daar kan geen afstand uit komen.
+  const half = await alsJson('/api/instellingen', { method: 'PATCH', lichaam: { eigen_locatie: '{"naam":"Studio"}' } });
+  assert.equal(half.status, 400);
+  assert.match(half.data.fout, /coördinaten/);
+
+  // Een eigen locatie met coördinaten wordt bewaard.
+  const eigen = await alsJson('/api/instellingen', { method: 'PATCH', lichaam: {
+    eigen_locatie: '{"naam":"Studio Hilversum","lat":52.2300,"lon":5.1700}',
+    koffers_bronnen: 'proef=127.0.0.1:9',
+  } });
+  assert.equal(eigen.status, 200);
+  const instellingen = await alsJson('/api/instellingen');
+  assert.equal(instellingen.data.eigen_locatie_actief.naam, 'Studio Hilversum');
+
+  // Een adres waar niets antwoordt mag geen fout op de pagina geven, maar een leesbare melding.
+  const dood = await alsJson('/api/koffers');
+  assert.equal(dood.status, 200);
+  assert.deepEqual(dood.data.koffers, []);
+  assert.equal(dood.data.fouten.length, 1);
+  assert.equal(dood.data.bronnen[0].fout !== '', true);
+
+  // Nu een echt meldpunt op een vrije poort, met één koffer met locatie.
+  const meldpunt = http.createServer((req, res) => {
+    res.writeHead(200, { 'content-type': 'application/json' });
+    res.end(JSON.stringify({
+      meldpunt: { versie: 1, koffers: 2 },
+      regels: [
+        { naam: 'SET-02', gevonden: true, verouderd: false, leeftijd_seconden: 20,
+          status: { machine: 'SET-02', versie: '0.9.38', activiteit: 'innemen', kaart: 'A001',
+            tijd: new Date().toISOString(), ontvangen: new Date().toISOString(),
+            locatie: { naam: 'Set 2', adres: 'Hilversum', lat: 52.0907, lon: 5.1214 },
+            voortgang: { percent: 42, files_done: 3, files_total: 10, mbps: 610 },
+            schijven: [{ naam: 'SSD-A', meetbaar: true, vrij_procent: 62, oordeel: 'ruim' }] } },
+        { naam: 'SET-03', gevonden: true, verouderd: true, leeftijd_seconden: 4000,
+          status: { machine: 'SET-03', activiteit: 'rust',
+            tijd: new Date(Date.now() - 4000 * 1000).toISOString(),
+            ontvangen: new Date(Date.now() - 4000 * 1000).toISOString() } },
+      ],
+    }));
+  });
+  await new Promise((r) => meldpunt.listen(0, '127.0.0.1', r));
+  const mpAdres = '127.0.0.1:' + meldpunt.address().port;
+  try {
+    const gezet = await alsJson('/api/instellingen', { method: 'PATCH', lichaam: { koffers_bronnen: 'studio=' + mpAdres } });
+    assert.equal(gezet.status, 200);
+    const uit = await alsJson('/api/koffers');
+    assert.equal(uit.status, 200);
+    assert.equal(uit.data.koffers.length, 2, 'beide koffers van het meldpunt');
+    const vers = uit.data.koffers.find((k) => k.naam === 'SET-02');
+    const oud = uit.data.koffers.find((k) => k.naam === 'SET-03');
+    assert.equal(vers.locatie_tekst, 'Set 2, Hilversum');
+    assert.equal(vers.verouderd, false);
+    assert.match(vers.kaart_url, /openstreetmap/);
+    assert.ok(vers.afstand_km > 10 && vers.afstand_km < 25, 'Hilversum-Utrecht is ongeveer 16 km');
+    assert.equal(vers.richting.includes('noord') || vers.richting.includes('zuid') || vers.richting.includes('oost') || vers.richting.includes('west'), true);
+    assert.equal(oud.verouderd, true, 'een bericht van ruim een uur oud is verouderd');
+    assert.match(oud.reden, /oud/);
+    assert.equal(uit.data.bronnen[0].koffers, 2);
+    assert.equal(uit.data.bronnen[0].fout, '');
+  } finally {
+    meldpunt.close();
+  }
+
+  // Opruimen, zodat een volgende test geen bronnen van deze test ziet.
+  await alsJson('/api/instellingen', { method: 'PATCH', lichaam: { koffers_bronnen: '', eigen_locatie: '' } });
+  const weerLeeg = await alsJson('/api/instellingen');
+  assert.equal(weerLeeg.data.eigen_locatie_actief, null);
+});

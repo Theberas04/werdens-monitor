@@ -23,6 +23,7 @@ const libApparaten = require('./lib/apparaten');
 const eigenapps = require('./lib/eigenapps');
 const eigenappsNetwerk = require('./lib/eigenapps-netwerk');
 const grafiek = require('./lib/grafiek');
+const koffers = require('./lib/koffers');
 
 // Laatste netwerkscan in het geheugen: het dashboard hoeft hem niet te bewaren,
 // hij is toch maar een momentopname. `netwerkGevonden` onthoudt de namen zodat
@@ -2239,6 +2240,12 @@ async function verwerk(req, res) {
       return fout(res, 502, 'Jarvis bellen mislukte: ' + e.message);
     }
   }
+  // ── de flightcase: waar elke koffer staat en wat hij doet ──────────────────
+  if (pad === '/api/koffers' && methode === 'GET') {
+    return json(res, 200, await koffers.haalKoffers(instelling('koffers_bronnen'), {
+      eigenLocatie: koffers.eigenLocatieVan(instelling('eigen_locatie')),
+    }));
+  }
   // ── grafieken (Grafana-achtig: tijdreeksen + annotaties) ───────────────────
   if (pad === '/api/grafiek' && methode === 'GET') {
     const gevraagd = new URL(req.url, 'http://localhost').searchParams.get('bereik') || '24u';
@@ -2501,6 +2508,9 @@ async function verwerk(req, res) {
       publiek_fout: publiekStatus.fout,
       publiek_adressen: lokaleAdressen(),
       laatste_adres: instelling('laatste_adres'),
+      koffers_bronnen: instelling('koffers_bronnen'),
+      eigen_locatie: instelling('eigen_locatie'),
+      eigen_locatie_actief: koffers.eigenLocatieVan(instelling('eigen_locatie')),
       slack_laatst: instelling('slack_laatst'),
       slack_laatst_fout: instelling('slack_laatst_fout'),
       jarvis_aan: belAan(),
@@ -2575,6 +2585,25 @@ async function verwerk(req, res) {
         if (!/^https?:$/.test(adres.protocol)) return fout(res, 400, 'Het adres van de meldpagina moet met http:// of https:// beginnen');
       }
       zetInstelling('meld_url', invoer);
+    }
+    if (body.koffers_bronnen !== undefined) {
+      const invoer = tekst(body.koffers_bronnen, 2000);
+      if (invoer) {
+        const { fouten: bronFouten } = koffers.parseBronnen(invoer);
+        if (bronFouten.length) {
+          return fout(res, 400, 'In de kofferlijst klopt iets niet: ' + bronFouten.join('; ')
+            + '. Vul in als "naam=adres", bijvoorbeeld "studio=192.168.1.109:8090".');
+        }
+      }
+      zetInstelling('koffers_bronnen', invoer);
+    }
+    if (body.eigen_locatie !== undefined) {
+      const invoer = tekst(body.eigen_locatie, 400);
+      if (invoer && !koffers.eigenLocatieVan(invoer)) {
+        return fout(res, 400, 'De eigen locatie moet JSON met coördinaten zijn, bijvoorbeeld '
+          + '{"naam":"Studio Hilversum","lat":52.23,"lon":5.17}');
+      }
+      zetInstelling('eigen_locatie', invoer);
     }
     if (body.slack_aan !== undefined) zetInstelling('slack_aan', body.slack_aan ? '1' : '0');
     if (body.jarvis_aan !== undefined) zetInstelling('jarvis_aan', body.jarvis_aan ? '1' : '0');

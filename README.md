@@ -61,6 +61,12 @@ of GitHub een nieuwere commit heeft. Met één klik werk je bij (git pull + de
 dienst herstarten). Zo is één dashboard-login genoeg en hoef je niet bij elke
 app een eigen beheerderswachtwoord te hebben. Zie [Mijn software](#mijn-software).
 
+**Koffers (de flightcase)** — de innamesoftware op de flightcase meldt zijn stand
+aan het meldpunt in de studio; dit dashboard haalt die standen op en toont per
+koffer wat hij doet, hoe vers dat bericht is én waar hij staat — met de afstand en
+de richting vanaf de studio en een link naar de kaart. Een koffer die niets meer
+meldt staat bovenaan. Zie [De flightcase](#de-flightcase).
+
 ## Welke Checkmk-functies zitten erin
 
 Geen Checkmk-code, wel hetzelfde idee: hosts met diensten, toestanden, meldingen
@@ -374,6 +380,32 @@ zelf een `git pull` krijgen.
 
 ![Gevonden op het netwerk](docs/img/software-netwerk-desktop.png)
 
+## De flightcase
+
+De innamesoftware op de flightcase (Media Ingest) meldt zijn stand aan het meldpunt in de studio: wat
+hij doet, welke kaart erin zit, hoe ver de inname is, hoe vol de SSD's zijn — en **waar de koffer
+staat**. Dit dashboard leest die standen en toont ze op de tab **Koffers**, met per koffer de leeftijd
+van het laatste bericht, de plaats die de koffer zelf meldt en de afstand tot de studio.
+
+![Koffers met hun stand en hun locatie](docs/img/koffers-desktop.png)
+
+- **Bron instellen**: Instellingen → **De flightcase**. Eén regel per bron, `naam=adres`, gescheiden
+  door komma's of nieuwe regels. Een **meldpunt** (`studio=192.168.1.109:8090`) levert alle koffers in
+  één keer; het adres van één **koffer** (`set-2=192.168.1.40`, standaard poort 8080) levert die koffer
+  rechtstreeks. Welke van de twee een adres is raadt het dashboard niet: het vraagt het op en kijkt
+  naar de vorm van het antwoord. Met **Bronnen testen** zie je per bron welk adres gelezen is en
+  hoeveel koffers erin zaten.
+- **Eigen locatie**: een JSON met coördinaten
+  (`{"naam":"Studio Hilversum","lat":52.23,"lon":5.17}`). Daarmee rekent het dashboard per koffer de
+  afstand en de kompasrichting uit en staat er een link naar de kaart bij.
+- **Niets melden is ook een uitkomst**: een koffer die niets stuurt, of waarvan het laatste bericht
+  ouder is dan vijf minuten, heet **verouderd** en staat bovenaan — een koffer die stilvalt hoort niet
+  op een koffer die niets doet te lijken. Een koffer zonder plaats zegt **locatie niet gemeld** in
+  plaats van een leeg vak; zonder coördinaten wordt de afstand eerlijk niet berekend in plaats van
+  gegokt.
+
+![De bron van de koffers en de eigen locatie instellen](docs/img/instellingen-flightcase-desktop.png)
+
 ## Wachtwoord vergeten
 
 ### Vanaf de inlogpagina, met een code via Slack
@@ -459,6 +491,10 @@ gebruik daarvoor dit script of **Instellingen → Wachtwoord**.
 | Mijn software | Apparaten |
 |---|---|
 | ![](docs/img/software-desktop.png) | ![](docs/img/apparaten-desktop.png) |
+
+| Koffers (de flightcase) | Koffers (mobiel) |
+|---|---|
+| ![](docs/img/koffers-desktop.png) | ![](docs/img/koffers-mobiel.png) |
 
 | Mijn software (mobiel) | Meldpagina (mobiel) |
 |---|---|
