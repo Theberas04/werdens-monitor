@@ -427,6 +427,31 @@ sleutel** maakt er één; het kaartje toont ook het laatst ontvangen bericht.
 
 ![Koffers die naar dit dashboard sturen: het meldadres en de sleutel](docs/img/instellingen-koffer-poort-desktop.png)
 
+### Een eigen adres of domeinnaam
+
+Het adres dat de koffers invullen hoeft geen IP-adres te zijn. Op **Instellingen →
+Koffers die naar dit dashboard sturen** zet je in het veld **Eigen adres van de
+koffer-poort (mag leeg blijven)** het adres dat de koffers gebruiken; laat je het leeg,
+dan toont het dashboard het adres van deze machine. Dat eigen adres is het adres op de
+kaart en het adres dat je met **Kopiëren** pakt. Je mag een kaal domein
+(`koffer.werdensmedia.nl`), een host met poort (`koffers.studio.local:8082`) of een
+volledige url (`https://koffer.werdensmedia.nl`) invullen; een url met een eigen pad
+blijft zoals hij is, en `/meld` wordt er niet dubbel achter gezet. Onzin (spaties, rare
+tekens, een leeg of onbekend schema) wordt geweigerd met een reden. Staat
+`KOFFER_POORT=0`, dan blijft de eerlijke regel staan dat de koffer-poort uit is, ook als
+er een eigen adres is ingevuld.
+
+Er zijn twee wegen om dit te gebruiken:
+
+- **Op het eigen IP en de poort** — het adres van deze machine. De koffer-poort blijft
+  gewoon `http` op het eigen IP (`KOFFER_POORT`/`KOFFER_BIND`); het dashboard leidt dat
+  adres af en de koffers posten `POST <adres>/meld`.
+- **Via een domeinnaam of tunnelhostname** — zoals de meldpagina al via een
+  Cloudflare-tunnelhostname loopt. Zet een tunnel of reverse proxy op die naar
+  `http://<het-eigen-ip>:<poort>` van de koffer-poort wijst, en vul hier de
+  tunnelhostname in (bijvoorbeeld `https://koffer.werdensmedia.nl`). De luisteraar zelf
+  blijft `http` op het eigen IP; alleen het adres dat de koffers invullen is dan `https`.
+
 ### Een eigen adres voor de koffers (Proxmox)
 
 Wil je dat de koffers op een **eigen IP-adres en poort** posten, los van het
@@ -605,6 +630,7 @@ Zonder `ADMIN_PASSWORD` genereert de app er één en zet die in het log; zonder
 | `PUBLIEK_BIND` | `0.0.0.0` | IP-adres waarop de publieke meldpagina luistert |
 | `KOFFER_POORT` | `0` (uit) | poort waarop de koffers hun stand naar dit dashboard sturen |
 | `KOFFER_BIND` | `0.0.0.0` | IP-adres waarop de koffer-luisteraar staat |
+| `KOFFER_URL` | — | eigen adres dat de koffers invullen (domeinnaam via een tunnel); leeg = het afgeleide adres |
 | `DB_PATH` | `data/monitor.db` | pad naar de SQLite-database |
 | `ADMIN_PASSWORD` | gegenereerd | wachtwoord van het beheerdersaccount |
 | `ADMIN_NAAM` | `tom` | naam in de kop van het dashboard |

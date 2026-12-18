@@ -89,6 +89,15 @@ async function doel() {
   })()`);
   await wacht(ingelogd ? 2600 : 800);
 
+  // De proefopstelling toont een ingevulde eigen url voor de koffer-poort, zodat het schot van
+  // die kaart laat zien wat Tom invult en welk adres er dan effectief voor de koffers staat.
+  await eval_(`(async () => {
+    await fetch('/api/instellingen', { method: 'PATCH', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ koffer_url: 'https://koffer.werdensmedia.nl' }) });
+    return true;
+  })()`);
+  await wacht(600);
+
   const schiet = async (naam) => {
     const r = await stuur('Page.captureScreenshot', { format: 'png' });
     const b = Buffer.from(r.result.data, 'base64');

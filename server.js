@@ -37,6 +37,10 @@ const POORT = Number(process.env.PORT || 8080);
 // functie uit tot je hem aanzet, zodat een bestaande installatie niets merkt.
 const KOFFER_POORT = Number(process.env.KOFFER_POORT || 0);
 const KOFFER_BIND = process.env.KOFFER_BIND || '0.0.0.0';
+// Het eigen adres dat de koffers invullen (een domeinnaam via een tunnel of reverse proxy), als
+// standaard voor de instelling koffer_url. Leeg = het adres dat dit dashboard zelf afleidt. Tom zet
+// hem liever in de UI (Instellingen), zodat hij zonder herstart verandert; deze env is de default.
+const KOFFER_URL = process.env.KOFFER_URL || '';
 const BASIS = process.env.BASE_URL || ('http://localhost:' + POORT);
 const DB_PATH = process.env.DB_PATH || path.join(__dirname, 'data', 'monitor.db');
 const DATA_MAP = path.dirname(DB_PATH);
@@ -262,12 +266,15 @@ function meldAdres() {
 
 // Het adres dat de koffers moeten invullen om hun stand naar dit dashboard te sturen. Afgeleid van
 // KOFFER_BIND en KOFFER_POORT; staat die poort uit, dan is het dashboard-adres zelf het kanaal
-// (POST /meld werkt ook op de gewone poort).
+// (POST /meld werkt ook op de gewone poort). Heeft Tom een eigen adres ingesteld (koffer_url), dan
+// is dat het adres — de koffer-poort blijft gewoon http op het eigen IP en de poort, en de tunnel of
+// reverse proxy komt daarop uit.
 function kofferMeldAdres() {
   const lan = Object.values(os.networkInterfaces()).flat().find((n) => n && n.family === 'IPv4' && !n.internal);
   const host = KOFFER_BIND && KOFFER_BIND !== '0.0.0.0' ? KOFFER_BIND : (lan ? lan.address : 'localhost');
   const poort = KOFFER_POORT > 0 && KOFFER_POORT !== POORT ? KOFFER_POORT : POORT;
-  return 'http://' + host + ':' + poort + '/meld';
+  const afgeleid = 'http://' + host + ':' + poort + '/meld';
+  return koffers.kofferAdres(instelling('koffer_url', KOFFER_URL), afgeleid);
 }
 
 // Welke IP-adressen heeft deze machine echt? Nodig om te controleren of
@@ -2553,7 +2560,9 @@ async function verwerk(req, res) {
       koffer_luistert: kofferStatus.luistert,
       koffer_adres: kofferStatus.adres,
       koffer_fout: kofferStatus.fout,
+      koffer_url: instelling('koffer_url', KOFFER_URL),
       koffer_meld_adres: kofferMeldAdres(),
+      koffer_adres_effectief: kofferMeldAdres(),
       koffer_laatst_ontvangen: instelling('koffer_laatst_ontvangen'),
       koffer_laatst_machine: instelling('koffer_laatst_machine'),
       slack_laatst: instelling('slack_laatst'),
@@ -2590,6 +2599,16 @@ async function verwerk(req, res) {
       zetInstelling('koffer_sleutel', crypto.randomBytes(24).toString('hex'));
     } else if (body.koffer_sleutel !== undefined) {
       zetInstelling('koffer_sleutel', tekst(body.koffer_sleutel, 200));
+    }
+    // Het eigen adres van de koffer-poort: een domeinnaam via een tunnel of reverse proxy. Leeg laat
+    // het afgeleide adres (http op het eigen IP en de poort) staan; onzin wordt met een reden geweigerd.
+    if (body.koffer_url !== undefined) {
+      const invoer = tekst(body.koffer_url, 200);
+      if (invoer) {
+        const uit = koffers.parseKofferUrl(invoer);
+        if (!uit.ok) return fout(res, 400, uit.fout);
+      }
+      zetInstelling('koffer_url', invoer);
     }
     if (body.admin_naam) zetInstelling('admin_naam', tekst(body.admin_naam, 40));
     if (body.slack_webhook !== undefined) {

@@ -243,3 +243,67 @@ test('de koffer-luisteraar serveert ALLEEN de koffer-routes: /api/overzicht geef
     assert.equal(r.status, 404, pad + ' hoort hier niet te bestaan');
   }
 });
+
+
+// ── het eigen adres van de koffer-poort (koffer_url) ─────────────────────────
+
+test('kofferAdres: leeg laat het afgeleide adres staan', () => {
+  assert.equal(k.kofferAdres('', 'http://192.168.1.9:8082/meld'), 'http://192.168.1.9:8082/meld');
+  assert.equal(k.kofferAdres(null, 'http://iets/meld'), 'http://iets/meld');
+  assert.equal(k.kofferAdres('   ', 'http://iets/meld'), 'http://iets/meld');
+});
+
+test('kofferAdres: een kaal domein of host wordt http://<host>/meld, poort alleen als die er staat', () => {
+  assert.equal(k.kofferAdres('koffer.werdensmedia.nl', 'x'), 'http://koffer.werdensmedia.nl/meld');
+  assert.equal(k.kofferAdres('koffers.studio.local:8082', 'x'), 'http://koffers.studio.local:8082/meld');
+});
+
+test('kofferAdres: https blijft https en een eigen pad blijft staan', () => {
+  assert.equal(k.kofferAdres('https://koffer.werdensmedia.nl', 'x'), 'https://koffer.werdensmedia.nl/meld');
+  assert.equal(k.kofferAdres('https://gateway.example/proxy/meld', 'x'), 'https://gateway.example/proxy/meld');
+  assert.equal(k.kofferAdres('https://gateway.example/koffers', 'x'), 'https://gateway.example/koffers');
+});
+
+test('kofferAdres: geen dubbele /meld als het pad er al staat', () => {
+  assert.equal(k.kofferAdres('http://host/meld', 'x'), 'http://host/meld');
+  assert.equal(k.kofferAdres('http://host:8082/meld', 'x'), 'http://host:8082/meld');
+  assert.equal(k.kofferAdres('https://host/meld/', 'x'), 'https://host/meld');
+});
+
+test('parseKofferUrl: onzin wordt geweigerd met een Nederlandse reden', () => {
+  for (const onzin of ['ko ffer', 'koffer@host.nl', '://host', 'ftp://host', 'http://ho st/meld', 'koffer|host']) {
+    const uit = k.parseKofferUrl(onzin);
+    assert.equal(uit.ok, false, onzin + ' hoort geweigerd te worden');
+    assert.match(uit.fout, /adres|schema|hostnaam|tekens/i, onzin + ' krijgt een leesbare reden');
+  }
+});
+
+test('parseKofferUrl: een leeg adres is toegestaan (valt terug op het afgeleide adres)', () => {
+  const uit = k.parseKofferUrl('');
+  assert.equal(uit.ok, true);
+  assert.equal(uit.leeg, true);
+});
+
+// ── het eigen adres via de instellingen ──────────────────────────────────────
+
+test('PATCH /api/instellingen weigert onzin als eigen koffer-adres (400) met een reden', async () => {
+  const r = await patch({ koffer_url: 'geen adres met spaties' });
+  assert.equal(r.status, 400);
+  assert.match(r.d.fout, /spaties|adres|tekens/i);
+  // het oude (lege) adres bleef staan
+  const d = await (await fetch(hoofd + '/api/instellingen', { headers: { cookie: koek } })).json();
+  assert.equal(d.koffer_url, '');
+});
+
+test('PATCH /api/instellingen bewaart een geldig eigen adres en toont het effectieve adres', async () => {
+  const r = await patch({ koffer_url: 'https://koffer.werdensmedia.nl' });
+  assert.equal(r.status, 200);
+  const d = await (await fetch(hoofd + '/api/instellingen', { headers: { cookie: koek } })).json();
+  assert.equal(d.koffer_url, 'https://koffer.werdensmedia.nl');
+  assert.equal(d.koffer_adres_effectief, 'https://koffer.werdensmedia.nl/meld');
+  // weer wissen → terug naar het afgeleide adres
+  await patch({ koffer_url: '' });
+  const d2 = await (await fetch(hoofd + '/api/instellingen', { headers: { cookie: koek } })).json();
+  assert.equal(d2.koffer_url, '');
+  assert.match(d2.koffer_adres_effectief, /^http:\/\/.+:\d+\/meld$/);
+});

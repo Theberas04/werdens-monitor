@@ -59,6 +59,9 @@ if (!db.prepare("SELECT 1 FROM instellingen WHERE sleutel='admin_hash'").get()) 
 if (!db.prepare("SELECT 1 FROM instellingen WHERE sleutel='agent_token'").get()) {
   zet.run('agent_token', crypto.randomBytes(24).toString('hex'));
 }
+if (!db.prepare("SELECT 1 FROM instellingen WHERE sleutel='koffer_url'").get()) {
+  zet.run('koffer_url', 'https://koffer.werdensmedia.nl');
+}
 
 const siteZet = db.prepare(`INSERT INTO sites(naam,url,ip,repo,stats_url,interval_s,actief,aangemaakt,stats_json,stats_op)
   VALUES(?,?,?,?,?,?,?,?,?,?)`);

@@ -11,6 +11,7 @@
 #   PUBLIEK_BIND    IP-adres waarop de meldpagina luistert, standaard 0.0.0.0
 #   KOFFER_POORT    poort waarop de koffers hun stand naar dit dashboard sturen, standaard 0 (uit)
 #   KOFFER_BIND     IP-adres waarop de koffer-luisteraar staat, standaard 0.0.0.0
+#   KOFFER_URL      eigen adres dat de koffers invullen (bijv. https://koffer.werdensmedia.nl), leeg = afgeleid
 #   EIGENAPPS_MAP   map met je eigen apps (voor de Software-tab), standaard de huis-map van de dienst
 #   EIGENAPPS_POORTEN  poorten voor de netwerkscan, komma-gescheiden (standaard 80,443,3000,...)
 #   MAP             installatiemap, standaard /opt/werdens-monitor
@@ -132,6 +133,7 @@ if [ ! -f /etc/$DIENST.env ]; then
     echo "PUBLIEK_BIND=${PUBLIEK_BIND:-0.0.0.0}"
     echo "KOFFER_POORT=${KOFFER_POORT:-0}"
     echo "KOFFER_BIND=${KOFFER_BIND:-0.0.0.0}"
+    [ -n "${KOFFER_URL:-}" ] && echo "KOFFER_URL=$KOFFER_URL"
     [ -n "${EIGENAPPS_MAP:-}" ] && echo "EIGENAPPS_MAP=$EIGENAPPS_MAP"
     [ -n "${EIGENAPPS_POORTEN:-}" ] && echo "EIGENAPPS_POORTEN=$EIGENAPPS_POORTEN"
     echo "DB_PATH=$MAP/data/monitor.db"
