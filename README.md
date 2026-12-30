@@ -869,18 +869,19 @@ test/                  node:test, 45 tests (incl. SLA, prioriteitsmatrix, kennis
 docs/                  schermafbeeldingen, hero en de demo-video
 ```
 
-## Gerelateerde projecten
+## Herkomst van onderdelen
 
-Bekeken als inspiratie voor dit dashboard; er is geen code uit die projecten overgenomen.
+Dit dashboard is eigen werk. Eén onderdeel komt van buiten, overgenomen en aangepast aan deze app:
 
-- [rcourtman/Pulse](https://github.com/rcourtman/Pulse) — realtime monitoring-dashboard voor Proxmox VE, PBS en Docker.
-- [henrygd/beszel](https://github.com/henrygd/beszel) — lichtgewicht servermonitoring met historie en meldingen.
-- [louislam/uptime-kuma](https://github.com/louislam/uptime-kuma) — zelf-gehoste uptime- en sitemonitoring.
-- [glanceapp/glance](https://github.com/glanceapp/glance) — zelf-gehoste dashboardhub met widgets (feeds, containers, agenda) in één binary.
-- [scanopy/scanopy](https://github.com/scanopy/scanopy) — netwerkdiagrammen die zichzelf bijwerken op basis van wat er echt op het netwerk staat.
-- [homarr-labs/dashboard-icons](https://github.com/homarr-labs/dashboard-icons) — 3.400+ iconen voor dashboards, als SVG/PNG/WEBP via een gratis CDN; scheelt eigen iconenwerk.
+- **De iconen op de projectkaarten** komen uit
+  [homarr-labs/dashboard-icons](https://github.com/homarr-labs/dashboard-icons) (Apache-2.0).
+  Alleen de iconen die dit dashboard echt gebruikt zijn overgenomen, met dezelfde bestandsnaam, en ze
+  staan **lokaal** in `public/assets/icons/` — geen CDN, geen npm. De licentie staat ernaast in
+  `LICENSE-dashboard-icons.txt`, de uitleg in `BRON.md`. De merken zelf blijven van hun eigenaren.
+- **Wat er aangepast is:** de map `ICONEN` in `public/index.html` vertaalt de taal van een repository
+  naar een bestandsnaam (JavaScript, Python, Rust, …), met `github.svg` als terugvaloptie. Staat er
+  geen icoon of is het bestand weg, dan haalt de afbeelding zichzelf weg zodat de kaart intact blijft.
+- **Waarom:** de Projecten-tab toont 50+ repositories; één logo per taal maakt die lijst in één
+  oogopslag leesbaar.
 
-## Licentie
-
-Eigen werk van Werdens Media. Checkmk is alleen als inspiratie gebruikt voor de
-functielijst; er is geen regel code uit dat project overgenomen.
+Ter vergelijking bekeken, niet overgenomen: Pulse, beszel, uptime-kuma, glance en scanopy.

@@ -140,6 +140,7 @@ p.leeg{color:var(--muted2);font-size:13.5px;margin:0}
 .rij .groot{flex:1;min-width:0}
 .rij .naam{font-weight:600;font-size:14px;display:flex;align-items:center;gap:8px;min-width:0}
 .rij .naam .tekst{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.rij .naam .rij-logo{width:18px;height:18px;flex:none;border-radius:4px}
 .rij .onder{font-size:12.5px;color:var(--muted2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .rij .rechts{display:flex;align-items:center;gap:10px;flex:none;min-width:0;max-width:100%;font-variant-numeric:tabular-nums}
 
@@ -207,6 +208,7 @@ details.uitklap .binnen{padding:16px}
 .proj .top{display:flex;align-items:center;gap:8px;min-width:0}
 .proj .top .naam{font-weight:650;font-size:14.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .proj .top .rechts{margin-left:auto;display:flex;gap:6px;flex:none}
+.proj .top .proj-logo{width:20px;height:20px;flex:none;border-radius:5px;background:rgba(255,255,255,.05)}
 .proj .beschr{font-size:12.5px;color:var(--muted);margin:0;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;min-height:0}
 .proj .voet{display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:12px;color:var(--muted2);border-top:1px solid var(--line);padding-top:9px;margin-top:2px}
 .proj .voet .sha{font-family:var(--mono);font-size:11px;color:var(--muted)}
@@ -1081,7 +1083,7 @@ async function laadOverzicht() {
       const ci = p.ci_status === 'success' ? chip('CI ok', 'groen') : p.ci_status === 'failure' ? chip('CI faalt', 'rood')
         : p.ci_status ? chip(p.ci_status, 'amber') : '';
       return '<a class="rij" href="' + esc(p.url) + '" target="_blank" rel="noopener">'
-        + '<div class="groot"><div class="naam"><span class="tekst">' + esc(p.naam) + '</span>' + (p.zichtbaarheid === 'privé' ? chip('privé') : '') + '</div>'
+        + '<div class="groot"><div class="naam"><img class="rij-logo" src="' + icoonVan(p) + '" alt="" width="18" height="18" loading="lazy" onerror="this.remove()"><span class="tekst">' + esc(p.naam) + '</span>' + (p.zichtbaarheid === 'privé' ? chip('privé') : '') + '</div>'
         + '<div class="onder">' + esc(p.commit_bericht || p.beschrijving || '') + '</div></div>'
         + '<div class="rechts">' + ci + (p.versie ? '<span class="chip mono">' + esc(p.versie) + '</span>' : '') + '</div></a>';
     }).join('') : leeg('Nog geen projecten opgehaald.');
@@ -1167,6 +1169,15 @@ async function laadProjecten(metKracht = false) {
       + '<p class="hint">Zet een GitHub-token in de omgeving (GITHUB_TOKEN) of log in met gh op de server.</p></div></div>';
   }
 }
+// Iconen: de taal van een repo bepaalt welk logo op de kaart staat. De SVG's
+// staan in public/assets/icons (zie BRON.md daar); onbekende taal → github.svg,
+// en een ontbrekend bestand haalt zichzelf weg zonder de kaart te breken.
+const ICONEN = {
+  JavaScript: 'javascript', TypeScript: 'typescript', Python: 'python', Rust: 'rust',
+  HTML: 'html', CSS: 'css', Java: 'java', Kotlin: 'kotlin', PHP: 'php', Go: 'go',
+  'C#': 'csharp', OCaml: 'ocaml', Shell: 'nodejs', Dockerfile: 'docker',
+};
+const icoonVan = (p) => '/assets/icons/' + (ICONEN[String(p.taal || '')] || 'github') + '.svg';
 function renderProjecten(d) {
   const filters = ['alle', 'publiek', 'privé', 'CI-fout'];
   const zichtbaar = projectenCache.filter((p) => projectFilter === 'alle' ? true
@@ -1177,7 +1188,8 @@ function renderProjecten(d) {
     const ciKlasse = p.ci_status === 'success' ? 'groen' : p.ci_status === 'failure' ? 'rood' : p.ci_status ? 'amber' : '';
     const ciTekst = p.ci_status === 'success' ? 'CI groen' : p.ci_status === 'failure' ? 'CI faalt' : p.ci_status ? p.ci_status : 'geen CI';
     return '<div class="kaart proj">'
-      + '<div class="top"><span class="stip ' + (p.ci_status === 'failure' ? 'neer' : p.ci_status === 'success' ? 'ok' : 'wacht') + '"></span>'
+      + '<div class="top"><img class="proj-logo" src="' + icoonVan(p) + '" alt="" width="20" height="20" loading="lazy" onerror="this.remove()">'
+      + '<span class="stip ' + (p.ci_status === 'failure' ? 'neer' : p.ci_status === 'success' ? 'ok' : 'wacht') + '"></span>'
       + '<span class="naam">' + esc(p.naam) + '</span>'
       + '<span class="rechts">' + (p.zichtbaarheid === 'privé' ? chip('privé') : chip('publiek', 'blauw')) + '</span></div>'
       + '<p class="beschr">' + esc(p.beschrijving || 'Geen omschrijving') + '</p>'
