@@ -51,6 +51,13 @@ erop staat, met hostnaam, MAC-adres en open poorten. Wat je wilt volgen vink je
 aan en zet je in één keer in de IP-lijst; bestaande hosts worden overgeslagen.
 Scant alleen privé-adressen, geen internet.
 
+**Netwerkkaart** — een eigen topologie van alles wat de monitor al kent: de
+hosts uit de IP-lijst en de apparaten (UniFi, TrueNAS, Proxmox, generiek) als
+knooppunten rond de gateway van je subnet, met kleur naar toestand (groen online,
+rood offline) en een legenda. Klik op een knooppunt voor naam, IP, laatste check
+en open poorten. Volledig met eigen SVG-code: geen externe JS-bibliotheek, geen
+CDN. Zie [Netwerkkaart](#netwerkkaart).
+
 **Servers** — CPU, geheugen, schijven, GPU, temperatuur en netwerk per server.
 De monitor leest zijn eigen machine rechtstreeks uit `/proc`, `/sys` en `df`;
 andere servers draaien een klein agent-script dat elke minuut dezelfde cijfers
@@ -380,6 +387,42 @@ alleen voor apps die als map op deze machine staan; een app elders moet daar
 zelf een `git pull` krijgen.
 
 ![Gevonden op het netwerk](docs/img/software-netwerk-desktop.png)
+
+## Netwerkkaart
+
+De Netwerkkaart-tab tekent de hosts en apparaten die de monitor al kent als één
+topologie. In het midden staat de gateway van je subnet (standaard het eerste
+adres van het eerste LAN-subnet van deze machine, bijv. `192.168.1.1`); daaromheen
+staat elk knooppunt met zijn IP eronder.
+
+- **Knooppunten** — elke host uit de IP-lijst en elk apparaat (UniFi, TrueNAS,
+  Proxmox, generiek) wordt één knooppunt. De kaart meet niets nieuws: hij tekent
+  wat de app al heeft uit de IP-lijst, de hostscans en de apparaatmetingen.
+- **Verbindingen** — elke lijn loopt vanaf de gateway naar een knooppunt. De
+  kleur en de stijl van de lijn volgen de toestand van dat knooppunt: groen en
+  doorgetrokken als de host of het apparaat online is, rood en onderbroken als
+  hij offline is.
+- **Status** — groen is online, rood is offline, oranje is onderhoud (een host in
+  een onderhoudsvenster) en grijs is nog niet gemeten. De legenda licht de
+  kleuren toe.
+- **Gegevens** — klik op een knooppunt en in het paneel ernaast verschijnen naam,
+  IP, hostnaam, de laatste check en de open poorten zoals de poortscan ze vond;
+  bij een apparaat ook het adres.
+- **Verversen** haalt een nieuwe momentopname op; de kaart werkt zichzelf niet
+  continu bij, zodat de weergave rustig blijft.
+
+**Waarom eigen werk.** De kaart is van de grond af in deze app gebouwd. De
+weergave is eigen SVG-code in `public/index.html` — geen D3, geen vis.js, geen
+CDN en geen `npm install` — en de opbouw van de topologie staat los in
+`lib/netwerkkaart.js`, zodat de tests het zonder browser kunnen narekenen. Het
+idee (een netwerkdiagram dat zichzelf bijhoudt) is vergeleken met het project
+[scanopy](https://github.com/scanopy/scanopy); er is **geen regel, geen tekst en
+geen asset** uit dat project of enig ander project overgenomen.
+
+Het lib-bestand is puur rekenwerk: `maakKaart({ hosts, apparaten, gateway, subnet })`
+zet de knooppunten en verbindingen op (radiale layout), `hostStatus` en
+`apparaatStatus` bepalen de toestand, en `legenda()` levert de kleuruitleg. De
+server-route `GET /api/netwerkkaart` vult dat met de bekende hosts en apparaten.
 
 ## De flightcase: de koffer kan zijn stand naar dit dashboard sturen op een eigen adres
 
@@ -839,7 +882,7 @@ open-status; de twee wacht-statussen zetten de SLA-klok stil.
 ## Ontwikkelen
 
 ```bash
-node --test test/*.test.js       # 45 tests
+node --test test/*.test.js       # 163 tests
 node scripts/seed-demo.js        # demodata in een lege database
 node scripts/record-demo.js uit/frames   # schermopname via CDP
 ```
@@ -856,6 +899,7 @@ lib/checks.js          site meten (status, tijd, versie, TLS) en host scannen
 lib/github.js          repo's, tags, commits en CI via de GitHub-API
 lib/hardware.js        CPU, RAM, schijven, GPU, temperatuur en netwerk uitlezen
 lib/netwerk.js         subnetten bepalen, adressen aftasten, ARP en reverse DNS
+lib/netwerkkaart.js    eigen topologie van bekende hosts en apparaten (SVG-kaart, geen externe lib)
 lib/update.js          nieuwste versie van GitHub halen, uitpakken, herstarten
 lib/apparaten.js       UniFi, TrueNAS en generieke HTTP-apparaten uitlezen
 lib/eigenapps.js       eigen apps vinden, versie lezen, controleren en bijwerken
@@ -865,7 +909,7 @@ scripts/werdens-agent.js  hardware-agent voor andere servers (geen npm)
 scripts/               seed-demo.js, shoot.js, shoot-slack.js, record-demo.js
 deploy/                installeer.sh, bijwerken.sh, verwijderen.sh, reset-wachtwoord.sh
 deploy/proxmox/        maak-lxc.sh (nieuwe container), extra-ip.sh (meldpagina op een eigen IP)
-test/                  node:test, 45 tests (incl. SLA, prioriteitsmatrix, kennisbank, meldpagina op eigen adres, eigen software)
+test/                  node:test, 163 tests (incl. SLA, prioriteitsmatrix, kennisbank, meldpagina op eigen adres, eigen software, netwerkkaart)
 docs/                  schermafbeeldingen, hero en de demo-video
 ```
 
@@ -883,5 +927,11 @@ Dit dashboard is eigen werk. Eén onderdeel komt van buiten, overgenomen en aang
   geen icoon of is het bestand weg, dan haalt de afbeelding zichzelf weg zodat de kaart intact blijft.
 - **Waarom:** de Projecten-tab toont 50+ repositories; één logo per taal maakt die lijst in één
   oogopslag leesbaar.
+
+**Netwerkkaart** (de Netwerkkaart-tab) is **eigen code**: de weergave is eigen
+SVG-code in `public/index.html` en de opbouw staat in `lib/netwerkkaart.js`, zonder
+externe bibliotheek of CDN. Het idee is vergeleken met
+[scanopy](https://github.com/scanopy/scanopy) (AGPL), maar er is geen regel, tekst
+of asset uit dat project overgenomen — de kaart is van de grond af geschreven.
 
 Ter vergelijking bekeken, niet overgenomen: Pulse, beszel, uptime-kuma, glance en scanopy.

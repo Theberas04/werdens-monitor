@@ -9,7 +9,7 @@
 <link rel="icon" href="/icon-192.png" type="image/png">
 <link rel="mask-icon" href="/favicon.svg" color="#1d4ed8">
 <link rel="apple-touch-icon" href="/icon-192.png">
-<meta name="version" content="1.20.0">
+<meta name="version" content="1.22.0">
 <style>
 :root{
   --bg:#070b10; --pane:#0e151d; --pane2:#111b25; --pane3:#16222e;
@@ -594,6 +594,28 @@ details.uitklap[open]>summary{border-color:var(--line)}
   nav.tabs{position:fixed;left:0;right:0;bottom:0;margin:0;border-top:1px solid var(--line);border-bottom:0}
   nav.tabs button.actief{border-bottom:0}
 }
+
+/* ── netwerkkaart ── */
+.kaart-wrap{display:grid;grid-template-columns:minmax(0,1fr) 330px;gap:16px;align-items:start}
+.kaart-vlak{background:var(--bg);border:1px solid var(--line);border-radius:var(--r);overflow:hidden}
+.kaart-svg{width:100%;height:auto;display:block}
+.kaart-svg .kaart-lijn{transition:stroke .15s ease}
+.kaart-svg .knoop{cursor:pointer}
+.kaart-svg .knoop .knoop-ring{transition:stroke-width .12s ease,fill .12s ease}
+.kaart-svg .knoop:hover .knoop-ring{stroke-width:3.5}
+.kaart-svg .knoop.gekozen .knoop-ring{stroke-width:4}
+.kaart-svg text{font-family:var(--font);pointer-events:none;user-select:none}
+.kaart-paneel{position:sticky;top:80px}
+.kaart-paneel .label{font-size:10.5px;letter-spacing:.08em;text-transform:uppercase;color:var(--muted2);font-weight:700;margin:14px 0 5px}
+.kaart-paneel .label:first-child{margin-top:0}
+.kaart-paneel .kop{display:flex;align-items:center;gap:9px;flex-wrap:wrap}
+.kaart-paneel .kop h3{margin:0;font-size:17px}
+.kaart-poort{display:inline-block;font-family:var(--mono);font-size:12px;background:var(--pane3);border:1px solid var(--line2);
+  border-radius:7px;padding:2px 8px;margin:0 6px 6px 0;color:var(--muted)}
+.kaart-legenda{display:flex;flex-wrap:wrap;gap:14px;margin-top:12px;font-size:12.5px;color:var(--muted)}
+.kaart-legenda span{display:inline-flex;align-items:center;gap:6px}
+.kaart-legenda i{width:11px;height:11px;border-radius:50%;display:inline-block}
+@media(max-width:860px){.kaart-wrap{grid-template-columns:minmax(0,1fr)}.kaart-paneel{position:static}}
 </style>
 </head>
 <body class="uit">
@@ -681,6 +703,10 @@ details.uitklap[open]>summary{border-color:var(--line)}
       <button data-tab="apparaten">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l8 4.5v9L12 21l-8-4.5v-9L12 3z"/><path d="M12 12l8-4.5M12 12v9M12 12L4 7.5"/></svg>
       <span class="navfull">Apparaten</span><span class="navkort">Lab</span><span class="teller" id="tab-apparaten"></span>
+    </button>
+      <button data-tab="netwerkkaart">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="2.5"/><circle cx="5" cy="5" r="2"/><circle cx="19" cy="5" r="2"/><circle cx="5" cy="19" r="2"/><circle cx="19" cy="19" r="2"/><path d="M10.2 10.2L6.6 6.6M13.8 10.2l3.6-3.6M10.2 13.8l-3.6 3.6M13.8 13.8l3.6 3.6"/></svg>
+      <span class="navfull">Netwerkkaart</span><span class="navkort">Kaart</span><span class="teller" id="tab-netwerkkaart"></span>
     </button>
       <button data-tab="koffers">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 8h16v11a1 1 0 01-1 1H5a1 1 0 01-1-1z"/><path d="M9 8V6a2 2 0 012-2h2a2 2 0 012 2v2"/><path d="M4 12.5h16"/></svg>
@@ -998,6 +1024,7 @@ $('#tabs').addEventListener('click', (e) => {
   hostDetail = null;
   serverDetail = null;
   apparaatDetail = null;
+  netwerkkaartKeuze = null;
   document.querySelectorAll('#tabs button').forEach((b) => b.classList.toggle('actief', b === knop));
   laadHuidig();
 });
@@ -1008,6 +1035,7 @@ function laadHuidig(metKracht = false) {
   else if (huidigeTab === 'hosts') hostDetail ? laadHostDetail(hostDetail) : laadHosts();
   else if (huidigeTab === 'servers') serverDetail ? laadServerDetail(serverDetail) : laadServers();
   else if (huidigeTab === 'apparaten') apparaatDetail ? laadApparaatDetail(apparaatDetail) : laadApparaten();
+  else if (huidigeTab === 'netwerkkaart') laadNetwerkkaart();
   else if (huidigeTab === 'koffers') laadKoffers();
   else if (huidigeTab === 'software') laadSoftware();
   else if (huidigeTab === 'meldingen') laadMeldingen();
@@ -3044,6 +3072,115 @@ async function laadApparaten() {
       laadHuidig();
     }));
   } catch (e) { beeld.innerHTML = '<div class="kaart"><div class="kaart-body"><p class="fout-tekst">' + esc(e.message) + '</p></div></div>'; }
+}
+
+// ── netwerkkaart ────────────────────────────────────────────────────────────
+// De hosts en apparaten die dit dashboard al kent, als één topologie: de gateway
+// in het midden, elk knooppunt eromheen, gekleurd naar toestand. Alles met eigen
+// SVG-code — geen externe bibliotheek en geen CDN. (Het idee is vergeleken met
+// scanopy, maar er is niets overgenomen.)
+let netwerkkaartCache = null;
+let netwerkkaartKeuze = null;
+
+const KAART_KLEUR = { ok: 'var(--accent)', neer: 'var(--red)', onderhoud: 'var(--amber)', onbekend: 'var(--muted2)', gateway: 'var(--blue)' };
+const KAART_LABEL = { ok: 'online', neer: 'offline', onderhoud: 'in onderhoud', onbekend: 'nog niet gemeten', gateway: 'gateway' };
+const KAART_SOORT = { gateway: 'Gateway', host: 'Host', apparaat: 'Apparaat' };
+const LEG_KLEUR = { groen: 'var(--accent)', rood: 'var(--red)', amber: 'var(--amber)', grijs: 'var(--muted2)', blauw: 'var(--blue)' };
+
+function kaartKleur(status) { return KAART_KLEUR[status] || 'var(--muted2)'; }
+function kaartKort(tekst, max = 16) {
+  const t = String(tekst || '');
+  return t.length > max ? t.slice(0, max - 1) + '…' : t;
+}
+
+// De hele SVG: eerst de lijnen vanaf de gateway, dan de knooppunten. Alles in
+// het eigen coördinatenstelsel van de kaart (viewBox), zodat het meeschaalt.
+function netwerkkaartSvg(kaart) {
+  const pos = (id) => kaart.knooppunten.find((k) => k.id === id) || { x: 0, y: 0 };
+  let uit = '<svg class="kaart-svg" viewBox="0 0 ' + kaart.breedte + ' ' + kaart.hoogte + '" preserveAspectRatio="xMidYMid meet" role="img" aria-label="Netwerkkaart">';
+  for (const lijn of kaart.verbindingen) {
+    const a = pos(lijn.van), b = pos(lijn.naar);
+    const kleur = kaartKleur(lijn.status);
+    const gezond = lijn.status === 'ok';
+    uit += '<line class="kaart-lijn" x1="' + a.x + '" y1="' + a.y + '" x2="' + b.x + '" y2="' + b.y + '" '
+      + 'stroke="' + kleur + '" stroke-width="' + (gezond ? 2 : 1.4) + '" stroke-opacity="' + (gezond ? 0.75 : 0.5) + '"'
+      + (gezond ? '' : ' stroke-dasharray="5 4"') + '/>';
+  }
+  for (const k of kaart.knooppunten) {
+    const kleur = kaartKleur(k.soort === 'gateway' ? 'gateway' : k.status);
+    const gekozen = netwerkkaartKeuze === k.id ? ' gekozen' : '';
+    uit += '<g class="knoop' + gekozen + '" data-knoop="' + esc(k.id) + '" transform="translate(' + k.x + ',' + k.y + ')">';
+    if (k.soort === 'gateway') {
+      uit += '<rect class="knoop-ring" x="-34" y="-24" width="68" height="48" rx="13" fill="var(--blue-soft)" stroke="' + kleur + '" stroke-width="2.5"/>'
+        + '<text text-anchor="middle" y="-2" fill="var(--blue)" font-size="13" font-weight="700">Gateway</text>'
+        + '<text text-anchor="middle" y="13" fill="var(--muted2)" font-size="10.5">' + esc(k.ip) + '</text>';
+    } else {
+      uit += '<circle class="knoop-ring" r="17" fill="var(--pane2)" stroke="' + kleur + '" stroke-width="2.5"/>'
+        + '<circle r="5" fill="' + kleur + '"/>'
+        + '<text text-anchor="middle" y="32" fill="var(--txt)" font-size="12">' + esc(kaartKort(k.naam)) + '</text>'
+        + '<text text-anchor="middle" y="46" fill="var(--muted2)" font-size="10.5">' + esc(k.ip) + '</text>';
+    }
+    uit += '</g>';
+  }
+  return uit + '</svg>';
+}
+
+function netwerkkaartPaneel(kaart) {
+  const k = netwerkkaartKeuze ? kaart.knooppunten.find((n) => n.id === netwerkkaartKeuze) : null;
+  if (!k) {
+    return '<div class="kaart-paneel"><div class="kaart"><div class="kaart-kop"><h2>Gegevens</h2></div>'
+      + '<div class="kaart-body">' + leeg('Klik op een knooppunt in de kaart om zijn gegevens te zien.') + '</div></div></div>';
+  }
+  const status = k.soort === 'gateway' ? 'gateway' : k.status;
+  const chipKleur = status === 'ok' ? 'groen' : status === 'neer' ? 'rood' : status === 'onderhoud' ? 'amber' : status === 'gateway' ? 'blauw' : '';
+  const poorten = k.poorten && k.poorten.length
+    ? k.poorten.map((p) => '<span class="kaart-poort">' + p + '</span>').join('')
+    : '<span class="hint">Geen poortgegevens.</span>';
+  return '<div class="kaart-paneel"><div class="kaart"><div class="kaart-kop"><h2>Gegevens</h2></div><div class="kaart-body">'
+    + '<div class="kop"><h3>' + esc(k.naam) + '</h3>' + chip(KAART_LABEL[status] || status, chipKleur) + chip(KAART_SOORT[k.soort] || k.soort) + '</div>'
+    + '<div class="label">IP-adres</div><div class="mono">' + esc(k.ip || '—') + '</div>'
+    + (k.hostnaam && k.hostnaam !== k.naam ? '<div class="label">Hostnaam</div><div class="mono">' + esc(k.hostnaam) + '</div>' : '')
+    + '<div class="label">Laatste check</div><div>' + esc(k.laatste ? geleden(k.laatste) + ' · ' + datum(k.laatste) : 'nog niet gemeten') + '</div>'
+    + '<div class="label">Open poorten</div><div>' + poorten + '</div>'
+    + (k.url ? '<div class="label">Adres</div><div class="mono">' + esc(String(k.url).replace(/^https?:\/\//, '')) + '</div>' : '')
+    + '</div></div></div>';
+}
+
+function netwerkkaartLegenda(kaart) {
+  const items = (kaart.legenda || []).map((l) =>
+    '<span><i style="background:' + (LEG_KLEUR[l.kleur] || 'var(--muted2)') + '"></i>' + esc(l.label) + '</span>').join('');
+  return items ? '<div class="kaart-legenda" style="padding:0 14px 14px">' + items + '</div>' : '';
+}
+
+function renderNetwerkkaart() {
+  const kaart = netwerkkaartCache;
+  if (!kaart) return;
+  const aantal = Math.max(0, kaart.knooppunten.length - 1);
+  zetTeller('tab-netwerkkaart', aantal);
+  const kop = '<div class="kaarten-kop"><div><h2>Netwerkkaart</h2><p class="hint">De hosts en apparaten die dit dashboard al kent, als één topologie: '
+    + 'de gateway in het midden, elk knooppunt eromheen — groen is online, rood is offline. Klik op een knooppunt voor zijn gegevens. '
+    + 'Eigen SVG-code, geen externe bibliotheek of CDN.</p></div>'
+    + '<button class="knop stil klein" id="kaart-ververs">' + ico.span + ' Verversen</button></div>';
+  const inhoud = aantal
+    ? '<div class="kaart-wrap"><div class="kaart-vlak">' + netwerkkaartSvg(kaart) + netwerkkaartLegenda(kaart) + '</div>' + netwerkkaartPaneel(kaart) + '</div>'
+    : '<div class="kaart"><div class="kaart-body">' + leeg('Nog geen hosts of apparaten bekend. Voeg ze toe via IP-adressen, Servers of Apparaten; daarna verschijnen ze op de kaart.') + '</div></div>';
+  beeld.innerHTML = kop + inhoud;
+  const ververs = $('#kaart-ververs');
+  if (ververs) ververs.addEventListener('click', () => laadNetwerkkaart());
+  document.querySelectorAll('[data-knoop]').forEach((g) => g.addEventListener('click', () => {
+    netwerkkaartKeuze = netwerkkaartKeuze === g.dataset.knoop ? null : g.dataset.knoop;
+    renderNetwerkkaart();
+  }));
+}
+
+async function laadNetwerkkaart() {
+  try {
+    const d = await api('/api/netwerkkaart');
+    netwerkkaartCache = d.kaart;
+    renderNetwerkkaart();
+  } catch (e) {
+    beeld.innerHTML = '<div class="kaart"><div class="kaart-body"><p class="fout-tekst">' + esc(e.message) + '</p></div></div>';
+  }
 }
 
 // ── eigen software ──────────────────────────────────────────────────────────

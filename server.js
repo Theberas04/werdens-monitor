@@ -24,6 +24,7 @@ const eigenapps = require('./lib/eigenapps');
 const eigenappsNetwerk = require('./lib/eigenapps-netwerk');
 const grafiek = require('./lib/grafiek');
 const koffers = require('./lib/koffers');
+const netwerkkaart = require('./lib/netwerkkaart');
 
 // Laatste netwerkscan in het geheugen: het dashboard hoeft hem niet te bewaren,
 // hij is toch maar een momentopname. `netwerkGevonden` onthoudt de namen zodat
@@ -2476,6 +2477,22 @@ async function verwerk(req, res) {
     // haalt daarna poorten, titels en certificaten op.
     if (toegevoegd.length) setTimeout(() => hostRonde().catch(() => {}), 50);
     return json(res, 200, { toegevoegd, overgeslagen, aantal: toegevoegd.length });
+  }
+
+  // ── netwerkkaart: de bekende hosts en apparaten als één topologie ──────────
+  // Geen nieuwe meting: dit tekent alleen wat de app al weet (IP-lijst, servers,
+  // apparaten). De gateway leiden we af uit het eerste subnet van deze machine.
+  if (pad === '/api/netwerkkaart' && methode === 'GET') {
+    const subnetten = netwerk.subnetten();
+    const eerste = subnetten[0];
+    const subnet = eerste ? eerste.cidr : '192.168.1.0/24';
+    const gateway = eerste ? netwerk.getalNaarIp(netwerk.ipNaarGetal(eerste.netwerk) + 1) : '192.168.1.1';
+    const kaart = netwerkkaart.maakKaart({
+      hosts: hosts.lijst().map((h) => hosts.beeld(h)),
+      apparaten: apparaten.lijst().map((a) => apparaten.beeld(a)),
+      gateway, subnet,
+    });
+    return json(res, 200, { kaart });
   }
 
   // ── behandelaars ───────────────────────────────────────────────────────────
